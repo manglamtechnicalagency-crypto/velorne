@@ -52,13 +52,38 @@ export function ShoppingPanel({
   }
   useEffect(() => {
     if (panel) {
-      dialog.current?.showModal();
+      const el = dialog.current;
+      if (!el?.open) el?.showModal();
+      else
+        el.querySelector<HTMLButtonElement>(".panel-head button")?.focus({
+          preventScroll: true,
+        });
       dialog.current?.scrollTo(0, 0);
     } else dialog.current?.close();
   }, [panel]);
   return (
     <dialog
       ref={dialog}
+      onKeyDown={(e) => {
+        if (
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.repeat ||
+          (e.target as HTMLElement).closest(
+            "input, textarea, select, [contenteditable]",
+          )
+        )
+          return;
+        const key = e.key.toLowerCase();
+        if (
+          (panel === "Shopping bag" && key === "b") ||
+          (panel === "Collection" && key === "c")
+        ) {
+          e.preventDefault();
+          open(null);
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault();
         open(null);
@@ -97,10 +122,16 @@ export function ShoppingPanel({
                       className="item"
                       onClick={() => move(wrap(i - index + 2) - 2)}
                     >
-                      <img src={"/stills/" + item.id + ".webp"} alt="" />
+                      <div className="thumbnail">
+                        <img src={"/stills/" + item.id + ".webp"} alt="" />
+                      </div>
                       <div>
                         <span>{item.name}</span>
                         <p>{item.color}</p>${item.price}
+                        <small className="fabric">
+                          <i style={{ backgroundColor: item.swatch }} />
+                          {item.fabric}
+                        </small>
                       </div>
                     </button>
                     <button
@@ -120,11 +151,9 @@ export function ShoppingPanel({
         )}
         {panel === "Product details" && (
           <>
-            <img
-              className="portrait"
-              alt={look.name}
-              src={"/stills/" + look.id + ".webp"}
-            />
+            <div className="portrait">
+              <img alt={look.name} src={"/stills/" + look.id + ".webp"} />
+            </div>
             <div className="flex justify-between items-center">
               <h3>{look.name}</h3>
               <button
@@ -207,10 +236,12 @@ export function ShoppingPanel({
               {bag.map((line, i) => (
                 <div className="row" key={line.index + line.size}>
                   <div className="item">
-                    <img
-                      src={"/stills/" + looks[line.index].id + ".webp"}
-                      alt=""
-                    />
+                    <div className="thumbnail">
+                      <img
+                        src={"/stills/" + looks[line.index].id + ".webp"}
+                        alt=""
+                      />
+                    </div>
                     <div>
                       <span>{looks[line.index].name}</span>
                       <p>Size {line.size}</p>

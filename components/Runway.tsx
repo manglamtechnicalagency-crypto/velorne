@@ -1,11 +1,28 @@
 "use client";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer, useGLTF } from "@react-three/drei";
+import {
+  Environment,
+  Lightformer,
+  useGLTF,
+  useProgress,
+} from "@react-three/drei";
 import gsap from "gsap";
 import * as T from "three";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { looks, wrap, type SceneProps } from "./catalog";
 import { atelier, contactMap } from "./materials";
+import { makeRig } from "./rig";
+import {
+  planTurn,
+  planWalk,
+  rest,
+  smooth,
+  smoother,
+  walkSeconds,
+  type Turn,
+  type Walk,
+  type WalkMode,
+} from "./gait";
 
 // Keep the film in sync with the chapter clock even on slow renderers.
 gsap.ticker.lagSmoothing(0);
@@ -13,12 +30,20 @@ const rad = 2 * Math.tan((11 * Math.PI) / 180);
 const files = ["form", ...looks.map((l) => l.id)].map(
   (id) => "/models/" + id + ".glb",
 );
+useGLTF.preload(files, false, false);
 const poise = [0.24, 0.05, -0.165, -0.54, 0.15];
-import { makeRig } from "./rig";
-import { planWalk, rest, smooth, walkSeconds, type Walk } from "./gait";
 
-type Crossing = { walk: Walk; start: T.Vector3; incoming: boolean };
+type Crossing = {
+  walk: Walk;
+  start: T.Vector3;
+  mode: WalkMode;
+};
 const mix = T.MathUtils.lerp;
+
+// Shortest-angle signed wrap to [-PI, PI].
+const wrapAngle = (a: number) =>
+  T.MathUtils.euclideanModulo(a + Math.PI, 2 * Math.PI) - Math.PI;
+
 // Keep the original composition at each stop. Between stops the camera
 // follows the walking figures instead of orbiting all five at once.
 function mark(
@@ -44,6 +69,7 @@ function mark(
   );
   return { position, angle: poise[i] - side * 0.21 * weight, weight, gap };
 }
+
 function Lighting() {
   return (
     <>
@@ -112,9 +138,15 @@ function Title({ width, label }: { width: number; label: string }) {
       texture.needsUpdate = true;
       tl.to(material.current, {
         opacity: 0.72,
-        duration: 0.64,
-        delay: 0.31,
-      }).to(material.current, { opacity: 0, duration: 0.75, delay: 0.42 });
+        duration: 0.56,
+        delay: 0.24,
+        ease: "power2.out",
+      }).to(material.current, {
+        opacity: 0,
+        duration: 0.72,
+        delay: 0.52,
+        ease: "power2.inOut",
+      });
     });
     return () => {
       cancelled = true;
@@ -170,25 +202,33 @@ function Cast({
   const motion = useRef({
     slot: cursor,
     angle: 0,
+    pitch: 0,
     turn: 0,
     y: -1.86,
     height: base,
     shift: 0,
     solo: 0,
     seconds: walkSeconds,
+    turnTime: 0,
     gesture: 0,
     finish: 1,
+    panDir: 1,
+    breathTime: 0,
   });
   const spacing = mobile ? (size.width >= 600 ? 0.375 : 0.474) : 0.253;
   const crossings = useRef(new Map<number, Crossing>());
+  const storyTurn = useRef<Turn | null>(null);
   const origin = useRef<{ point: T.Vector3; angle: number }[]>([]);
   const selected = wrap(cursor);
   const prev = useRef(cursor);
   const prevShot = useRef(shot);
   const track = useRef<gsap.core.Timeline | null>(null);
+  const needsSnap = useRef(false);
+
   useLayoutEffect(() => {
     if (prevShot.current === shot && shot >= 0) track.current?.paused(hold);
   }, [hold, shot]);
+
   useEffect(() => {
     const canvas = gl.domElement;
     canvas.addEventListener("webglcontextlost", onFail);
@@ -198,6 +238,7 @@ function Cast({
       canvas.removeEventListener("webglcontextlost", onFail);
     };
   }, [gl, onFail, onReady]);
+
   useEffect(
     () => () => {
       models.forEach((m) => m.dispose());
@@ -206,6 +247,7 @@ function Cast({
     },
     [models, shadow, stock],
   );
+
   useLayoutEffect(() => {
     const p = motion.current;
     const changed = prev.current !== cursor;
@@ -219,14 +261,14 @@ function Cast({
       terre: -6.49,
     };
     const low = hems[id];
-    const [height, y, shift, angle] = [
-      [base, -1.86, 0, 0],
-      [base, -1.86, 0, 0],
-      [7.75, 3.22, 0.185, -0.53],
-      [7.4, 2.67, -0.193, 0.25],
-      [8.3, -0.49, 0.19, -0.18],
-      [6.84, low, -0.19, 0.32],
-      [base, -1.86, 0, 0],
+    const [height, y, shift, angle, pitch] = [
+      [base, -1.86, 0, 0, 0],
+      [base, -1.86, 0, 0, 0],
+      [7.75, 3.22, 0.185, -0.44, -0.024],
+      [7.4, 2.67, -0.193, 0.24, -0.012],
+      [8.3, -0.49, 0.19, -0.16, 0.008],
+      [6.84, low, -0.19, 0.28, 0.026],
+      [base, -1.86, 0, 0, 0],
     ][shot + 1];
     const detail = shot > 0 && shot < 5;
     const values = {
@@ -236,43 +278,67 @@ function Cast({
       y: detail && mobile ? y - 0.75 : y,
       shift: mobile ? 0 : shift,
       angle,
+      pitch,
       solo: shot < 0 ? 0 : 1,
       slot: cursor,
-      gesture: detail ? (shot % 2 ? -0.48 : 0.54) : 0,
+      gesture: detail ? (shot % 2 ? -0.44 : 0.48) : 0,
     };
     const tl = gsap.timeline({ onUpdate: invalidate });
     track.current = tl;
     const routes = crossings.current;
     routes.clear();
+    storyTurn.current = null;
+    needsSnap.current = reduced;
+
     if (reduced || !(changed || crossed)) {
-      Object.assign(p, values, { seconds: walkSeconds, finish: 1 });
+      Object.assign(p, values, {
+        seconds: walkSeconds,
+        turnTime: 0,
+        finish: 1,
+        breathTime: 0,
+      });
       invalidate();
     } else {
       origin.current = roots.current.map((root, i) => {
         models[i].capture();
         return { point: root.position.clone(), angle: root.rotation.y };
       });
-      const dir = Math.sign(cursor - prev.current);
+      const dir = Math.sign(cursor - prev.current) || 1;
       const before = { ...p };
       p.finish = 0;
+
       if (changed) {
+        p.panDir = dir;
         const from = wrap(prev.current);
-        for (const i of [selected, from]) {
-          const incoming = i === selected;
+        const wingIn = wrap(cursor + dir);
+        const wingOut = wrap(prev.current - dir);
+        const planSet: [number, WalkMode, number][] = [
+          [selected, "enter", mobile ? 0.82 : 1],
+          [from, "exit", mobile ? 0.82 : 1],
+        ];
+        if (wingIn !== selected && wingIn !== from)
+          planSet.push([wingIn, "wing", mobile ? 0.62 : 0.72]);
+        if (
+          wingOut !== selected &&
+          wingOut !== from &&
+          wingOut !== wingIn
+        )
+          planSet.push([wingOut, "wing", mobile ? 0.62 : 0.72]);
+
+        for (const [i, mode, len] of planSet) {
           const start = origin.current[i];
+          if (!start) continue;
           const end = mark(i, cursor, 0, base, aspect, spacing);
-          const heading =
-            T.MathUtils.euclideanModulo(start.angle + Math.PI, 2 * Math.PI) -
-            Math.PI;
           routes.set(i, {
             start: start.point,
-            incoming,
+            mode,
             walk: planWalk(
               models[i].pose,
-              heading,
+              wrapAngle(start.angle),
               end.angle,
               dir,
-              mobile ? 0.82 : 1,
+              len,
+              mode,
             ),
           });
         }
@@ -282,59 +348,111 @@ function Cast({
           { seconds: walkSeconds, duration: walkSeconds, ease: "none" },
           0,
         );
-        tl.to(p, { ...values, duration: 1.53, ease: "sine.inOut" }, 0).to(
+        tl.to(
           p,
-          { finish: 1, duration: 0.24, ease: "sine.inOut" },
+          { ...values, duration: 1.56, ease: "power2.inOut" },
           0,
-        );
+        ).to(p, { finish: 1, duration: 0.28, ease: "power2.out" }, 0);
       } else {
         p.seconds = walkSeconds;
-        const time =
-          shot === -1 ? 1.47 : shot === 0 ? 2.18 : shot === 5 ? 2.27 : 1.88;
-        // A single continuous move through a wider framing between macro
-        // details. Logarithmic distance gives a smooth apparent zoom rate.
-        const dolly = { progress: 0 };
+        const startYaw = wrapAngle(origin.current[selected]?.angle ?? 0);
+
+        // Model executes authentic heeled pivot-walks during the film while
+        // the camera moves smoothly along a unified logarithmic dolly arc.
+        const turnPlans: Record<number, { mid: number; to: number; dur: number; radius: number }> = {
+          0: { mid: startYaw - 0.88, to: 0.16, dur: 2.08, radius: 0.36 },
+          1: { mid: -0.92, to: 0.08, dur: 2.02, radius: 0.26 },
+          2: { mid: 0.86, to: -0.02, dur: 1.98, radius: 0.28 },
+          3: { mid: -2.05, to: 0.02, dur: 2.24, radius: 0.34 },
+          4: { mid: 0.92, to: -0.06, dur: 1.98, radius: 0.28 },
+          5: { mid: -2.14, to: poise[selected], dur: 2.38, radius: 0.38 },
+        };
+        const tp = turnPlans[shot];
+        if (tp) {
+          storyTurn.current = planTurn(
+            models[selected].pose,
+            startYaw,
+            tp.mid,
+            tp.to,
+            tp.dur,
+            tp.radius,
+          );
+          p.turnTime = 0;
+          tl.to(
+            p,
+            { turnTime: tp.dur, duration: tp.dur, ease: "none" },
+            0,
+          );
+        }
+
+        const totalTime =
+          shot === -1 ? 1.48 : shot === 0 ? 2.2 : shot === 5 ? 2.55 : 4.2;
+        const transitionPortion = detail ? 0.48 : 1;
         const between = detail && prevShot.current > 0 && prevShot.current < 5;
         const arc =
           shot === 0
-            ? -0.56
+            ? -0.34
             : shot === 5
-              ? 0.92
+              ? 0.42
               : shot === -1
-                ? 0.16
-                : shot % 2
-                  ? -0.77
-                  : 0.75;
-        tl.to(dolly, {
-          progress: 1,
-          duration: time,
-          ease: "none",
-          onUpdate: () => {
-            const t = dolly.progress,
-              k = smooth(0, 1, t);
-            const arch = Math.sin(Math.PI * t) ** 2;
-            p.height = Math.exp(
-              mix(Math.log(before.height), Math.log(values.height), k) +
-                (between ? 0.49 : shot === 0 ? 0.065 : 0) * arch,
-            );
-            p.shift = mix(before.shift, values.shift, smooth(0.08, 0.97, t));
-            p.angle = mix(before.angle, values.angle, k) + arch * arc;
-            p.y = mix(before.y, values.y, smooth(0, 0.98, t)) + 0.115 * arch;
-            p.gesture =
-              mix(before.gesture, values.gesture, k) + 0.58 * arc * arch;
-            p.solo = mix(before.solo, values.solo, smooth(0, 0.78, t));
-            p.slot = mix(before.slot, values.slot, k);
-            p.finish = smooth(0, 0.41, t);
+                ? 0.14
+                : shot === 3
+                  ? -0.42
+                  : shot % 2
+                    ? -0.32
+                    : 0.34;
+        const logZoomArch = between
+          ? shot === 3
+            ? 0.56
+            : 0.44
+          : shot === 0
+            ? 0.08
+            : 0;
+        const dolly = { progress: 0 };
+        tl.to(
+          dolly,
+          {
+            progress: 1,
+            duration: totalTime,
+            ease: "none",
+            onUpdate: () => {
+              const raw = dolly.progress;
+              const moveT = Math.min(1, raw / transitionPortion);
+              const k = smoother(0, 1, moveT);
+              const drift = detail ? smoother(0.32, 1, raw) : 0;
+              const arch = Math.sin(Math.PI * moveT) ** 2;
+              const baseHeight = Math.exp(
+                mix(Math.log(before.height), Math.log(values.height), k) +
+                  logZoomArch * arch,
+              );
+              p.height = baseHeight * (1 - 0.055 * drift);
+              p.shift = mix(
+                before.shift,
+                values.shift,
+                smoother(0.06, 0.96, moveT),
+              );
+              p.angle =
+                mix(before.angle, values.angle, k) +
+                arch * arc +
+                0.085 * drift;
+              p.pitch = mix(before.pitch, values.pitch, k);
+              p.y =
+                mix(
+                  before.y,
+                  values.y,
+                  smoother(0, shot === 5 ? 0.72 : 0.97, moveT),
+                ) +
+                0.13 * arch;
+              p.gesture =
+                mix(before.gesture, values.gesture, k) * (1 - 0.42 * drift) +
+                0.38 * arc * arch;
+              p.solo = mix(before.solo, values.solo, smoother(0, 0.78, moveT));
+              p.slot = mix(before.slot, values.slot, k);
+              p.finish = smoother(0, 0.38, moveT);
+            },
           },
-        });
-        if (detail)
-          tl.to(p, {
-            height: values.height * 0.94,
-            angle: angle + 0.105,
-            gesture: values.gesture * 0.55,
-            duration: 2.28,
-            ease: "sine.inOut",
-          });
+          0,
+        );
       }
     }
     prev.current = cursor;
@@ -342,12 +460,13 @@ function Cast({
     return () => {
       tl.kill();
     };
-  }, [cursor, shot, reduced, selected, base, aspect, mobile, invalidate]);
+  }, [cursor, shot, reduced, selected, base, aspect, mobile, spacing, invalidate]);
+
   useLayoutEffect(() => {
     const p = motion.current;
     const tween = gsap.to(p, {
       turn,
-      duration: reduced ? 0 : 0.18,
+      duration: reduced ? 0 : 0.22,
       ease: "power2.out",
       onUpdate: invalidate,
     });
@@ -358,28 +477,45 @@ function Cast({
 
   useFrame(({ scene }, delta) => {
     const p = motion.current;
+    const dt = reduced || hold ? 0 : Math.min(0.1, delta);
+    const snap = needsSnap.current;
+    needsSnap.current = false;
+
+    const inStory = shot >= 0 && !reduced;
+    if (inStory && !hold) {
+      p.breathTime += dt;
+      invalidate();
+    }
+    const breath = inStory ? Math.sin(p.breathTime * 1.45) : 0;
+
+    // Gentle Steadicam pullback, low-angle dip, and anticipatory lead pan.
     const pan = Math.sin(Math.PI * smooth(0, walkSeconds, p.seconds)) ** 2;
-    const distance = (p.height + pan * 1.5) / rad;
-    // Orbit the garment at a constant optical distance while dollying in.
-    const yaw = -p.angle;
-    cam.rotation.set(0, yaw, 0);
+    const distance = (p.height + pan * 3.6) / rad;
+    const yaw = -p.angle + pan * p.panDir * 0.036;
+    const pitch = p.pitch + pan * 0.004;
+    cam.rotation.order = "YXZ";
+    cam.rotation.set(pitch, yaw, 0);
     cam.position.set(
       distance * Math.sin(yaw),
-      p.y + pan * 0.14,
+      p.y - pan * 0.22,
       distance * Math.cos(yaw),
     );
+    const panShift = p.shift + pan * p.panDir * -0.022;
     cam.setViewOffset(
       size.width,
       size.height,
-      -p.shift * size.width,
+      -panShift * size.width,
       0,
       size.width,
       size.height,
     );
+
     const depth = base / rad;
     const fog = scene.fog as T.Fog;
     fog.near = depth * 1.03;
     fog.far = depth * 2.31;
+
+    const activeTurn = storyTurn.current;
     for (let i = 0; i < models.length; i++) {
       const root = roots.current[i];
       const model = models[i];
@@ -398,43 +534,65 @@ function Cast({
       );
       let frame = fixed;
       root.position.copy(target.position);
+
       if (route && p.seconds < walkSeconds) {
-        const { walk, incoming, start } = route;
-        // The outgoing figure breaks the pose just ahead of the entrance.
-        frame = walk.sample(
-          incoming ? p.seconds : Math.min(walkSeconds, p.seconds * 1.14),
-        );
-        // First reframe the rail, then let the incoming model cover the
-        // remaining distance solely through the planted steps.
-        const slide = incoming
-          ? smooth(0, 1.13, p.seconds)
-          : smooth(0.12, 1.57, p.seconds);
+        const { walk, mode, start } = route;
+        // Outgoing figure turns slightly ahead of the entrance; incoming covers
+        // the final stretch purely through planted high-heel footsteps.
+        const sampleTime =
+          mode === "exit"
+            ? Math.min(walkSeconds, p.seconds * 1.1)
+            : p.seconds;
+        frame = walk.sample(sampleTime);
+        const slide =
+          mode === "enter"
+            ? smoother(0, 0.96, p.seconds)
+            : mode === "exit"
+              ? smoother(0.08, 1.38, p.seconds)
+              : smoother(0.04, 1.65, p.seconds);
         root.position
           .lerpVectors(start, target.position, slide)
           .add(frame.position)
           .addScaledVector(walk.destination, -slide);
-        if (incoming) frame.heading += p.turn * smooth(0.48, 1.31, p.seconds);
+        if (mode === "enter") {
+          frame.heading += p.turn * smoother(0.45, 1.25, p.seconds);
+        }
+      } else if (
+        i === selected &&
+        activeTurn &&
+        p.turnTime < activeTurn.duration
+      ) {
+        frame = activeTurn.sample(p.turnTime);
+        root.position.add(frame.position);
+        frame.heading += p.turn;
+      } else if (i === selected && activeTurn && shot >= 0) {
+        frame = activeTurn.sample(activeTurn.duration);
+        root.position.add(frame.position);
+        frame.heading += p.turn;
       } else if (p.finish < 1 && origin.current[i]) {
         const initial = origin.current[i];
         root.position.lerp(initial.point, 1 - p.finish);
         frame.heading = mix(initial.angle, frame.heading, p.finish);
       }
+
       root.visible =
         root.position.z > (-base / rad) * 1.32 &&
         Math.abs(root.position.x) <
           (distance - root.position.z) * aspect * rad * 0.5 + 5;
       root.rotation.y = frame.heading;
       if (!root.visible) continue;
-      const dt = reduced ? 0 : Math.min(0.1, delta);
+
       const settling = model.apply(
         frame,
         dt,
         p.finish,
         p.gesture * (1 - target.weight),
+        i === selected ? breath : 0,
+        snap,
       );
-      if (settling && !reduced) invalidate();
-      // The cast shadow and each shoe contact stay horizontal in screen
-      // space as the feet lift and as the camera circles.
+      if (settling && !reduced && !hold) invalidate();
+
+      // Ground contact shadows stay screen-aligned and soften as heels lift.
       const relative = frame.heading - yaw;
       for (let j = 0; j < 4; j++) {
         const plane = shadows.current[i * 4 + j];
@@ -444,11 +602,12 @@ function Cast({
           const shoe = model.contact[j - 2];
           plane.position.set(shoe.x, -10.04, shoe.z);
           plane.material.opacity =
-            0.92 * Math.exp(-model.clearance[j - 2] * 2.8);
+            0.94 * Math.exp(-model.clearance[j - 2] * 2.2);
         }
       }
     }
   });
+
   return (
     <>
       {shot === 0 && (
@@ -494,7 +653,12 @@ function Cast({
   );
 }
 
-export default function Runway(props: SceneProps) {
+export default function Runway({
+  onProgress,
+  ...props
+}: SceneProps & { onProgress: (n: number) => void }) {
+  const progress = useProgress((s) => s.progress);
+  useEffect(() => onProgress(progress), [onProgress, progress]);
   return (
     <Canvas
       dpr={[1, 1.55]}

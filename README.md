@@ -22,9 +22,10 @@ npm start
 
 ## Use the store
 
-- Select a neighboring look, use the arrows, or open Collection. The wordmark returns to the featured Roselle set.
+- Select a neighboring look, use the arrows, tap one of the five marks under the counter, or open Collection. The wordmark returns to the featured Roselle set.
 - Drag across the central figure to rotate. The rotation hint also turns the model by a quarter turn. With keyboard focus on the model, use left and right to rotate, Home to reset, and Enter to start the film.
-- Select Explore look to see the introduction, four close-ups and the pullback. Pause, resume, step through the details, replay, or close with Escape. Arrow keys away from the model step between looks or shots.
+- Select Explore look to see the introduction, four close-ups and the pullback. Pause, resume, step through the details, replay, or close with Escape. The on-screen arrows step between details during the film.
+- On desktop, open **?** for shortcuts. Away from the model, the arrow keys switch looks. Enter starts the film, Space pauses or resumes, and R resets rotation. C toggles Collection and B toggles the bag. Escape closes the active overlay or exits the film. Form fields keep their native keyboard controls.
 - Select the product name for composition, fit, size chart, and saving. Hearts in Collection save individual looks. The top heart opens Saved.
 - Select a size before adding, or use Add to bag to choose a size and add it in one step. The bag groups items by look and size. Quantities and saved looks persist in this browser when local storage is available.
 - With reduced motion, changes are immediate and the story starts on the first close-up in manual mode. Without WebGL 2, the store uses still renders from the same collection. Rotation is available in 3D only.
@@ -39,7 +40,7 @@ npx playwright install chromium
 npm test
 ```
 
-The Playwright suite starts or reuses a server at 127.0.0.1 on port 3000. It covers the 3D lineup and film, mobile reduced motion, saved looks, the bag, demo checkout and the no-WebGL path. A hardware-accelerated browser is recommended for viewing the film. Software WebGL can drop frames.
+The Playwright suite starts or reuses a server at 127.0.0.1 on port 3000. Set the BASE_URL environment variable to run against an existing server on another port. It covers the 3D lineup and film, mobile reduced motion, saved looks, the bag, demo checkout and the no-WebGL path. A hardware-accelerated browser is recommended for viewing the film. Software WebGL can drop frames.
 
 ## Project guide
 
@@ -68,5 +69,5 @@ The matching 720 × 1280 monitor recording contains 271 frames at 30 fps. The fo
 | 216–242 | A lower close-up of the flutes with text at right |
 | 243–270 | Pullback and turn to the complete look |
 
-The store opens on the blue-gray skirt. The carousel waits for interaction. Each detail has about four seconds of reading time, which is longer than the edited reference. Switching looks plays a four-step, 2.24-second entrance with a slightly quicker exit. The staging combines the camera move and carousel shift with a walk across the final part of the runway. The gait uses procedural inverse kinematics. Fabric motion uses damped springs and weighted hem panels. These approximate the observed movement without motion capture or a full cloth collision simulation. Garment cuts, print, poses and lighting are reconstructions. Minor fold or body intersections can be visible from some angles. The room, recording overlays, original branding and video are excluded.
+The store opens on the blue-gray skirt. The carousel waits for interaction. Each detail has about four seconds of reading time, which is longer than the edited reference. Switching looks plays a four-step, 1.92-second entrance with a back-three-quarter exit turn and wing shifts. The staging combines the camera move and carousel shift with a walk across the final part of the runway. The gait uses procedural inverse kinematics and pivot-walks during the film. Fabric motion uses material-tuned damped springs, gentle centrifugal flare, wave ripples, and hinged skirt panels. These approximate the observed movement without motion capture or a full cloth collision simulation. Garment cuts, print, poses and lighting are reconstructions. Minor fold or body intersections can be visible from some angles. The room, recording overlays, original branding and video are excluded.
 

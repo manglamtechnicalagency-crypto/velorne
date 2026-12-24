@@ -28,6 +28,7 @@ class Boundary extends Component<
 }
 
 type Props = Omit<SceneProps, "onReady" | "onFail" | "turn"> & {
+  rotationReset: number;
   move: (n: number) => void;
   play: () => void;
   ready: boolean;
@@ -35,6 +36,7 @@ type Props = Omit<SceneProps, "onReady" | "onFail" | "turn"> & {
 };
 export function Viewer({
   hold,
+  rotationReset,
   cursor,
   shot,
   reduced,
@@ -44,6 +46,7 @@ export function Viewer({
   setReady,
 }: Props) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
+  const [progress, setProgress] = useState(0);
   const [turn, setTurn] = useState(0);
   const drag = useRef<{ start: number; angle: number; moved: boolean } | null>(
     null,
@@ -68,7 +71,7 @@ export function Viewer({
   }, [fail]);
   useEffect(() => {
     setTurn(0);
-  }, [cursor, shot]);
+  }, [cursor, shot, rotationReset]);
   const look = looks[wrap(cursor)];
   const full = shot < 0 || shot === 5;
   return (
@@ -80,6 +83,7 @@ export function Viewer({
               {...{ cursor, shot, reduced, turn, hold }}
               onFail={fail}
               onReady={loaded}
+              onProgress={setProgress}
             />
           </Boundary>
         ) : (
@@ -105,12 +109,22 @@ export function Viewer({
           )
         )}
       </div>
-      {!ready && (
-        <div className="loading" role="status">
-          <span />
-          Loading collection
+      <div className={"loading" + (ready ? " loaded" : "")} aria-hidden={ready}>
+        <span className="logo">VÉLORNE</span>
+        <div
+          className="hairline"
+          role="progressbar"
+          aria-label="Loading collection"
+          aria-valuenow={ready ? 100 : Math.round(progress * 0.96)}
+        >
+          <i
+            style={{
+              transform: "scaleX(" + (ready ? 1 : progress * 0.0096) + ")",
+            }}
+          />
         </div>
-      )}
+        <span role="status">Loading collection</span>
+      </div>
       {ready &&
         shot === -1 &&
         [-2, -1, 1, 2].map((n) => (

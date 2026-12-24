@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import {
   ChevronDown,
+  ChevronRight,
   Heart,
   Pause,
   Play,
@@ -53,6 +54,7 @@ function Arrow({ right = false }: { right?: boolean }) {
   );
 }
 export default function Home() {
+  const [rotationReset, resetRotation] = useState(0);
   const [ready, setReady] = useState(false);
   const [cursor, setCursor] = useState(2);
   const [shot, setShot] = useState(-1);
@@ -133,6 +135,9 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, [ready, shot, paused, panel, sizing]);
   useEffect(() => {
+    if (!panel && sizing) sizeButton.current?.focus({ preventScroll: true });
+  }, [panel, sizing]);
+  useEffect(() => {
     const closeSizes = () => {
       showSizes(false);
       askSize(false);
@@ -141,7 +146,22 @@ export default function Home() {
       if (!sizeMenu.current?.contains(e.target as Node)) closeSizes();
     };
     const keys = (e: KeyboardEvent) => {
-      if (panel || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (
+        panel ||
+        !ready ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.repeat
+      )
+        return;
+      const target = e.target as HTMLElement;
+      if (target.closest("input,textarea,select,[contenteditable],dialog"))
+        return;
+      const help = document.getElementById("shortcuts");
+      if (help?.matches(":popover-open")) return;
       if (e.key === "Escape") {
         if (sizing) {
           closeSizes();
@@ -150,11 +170,19 @@ export default function Home() {
         return;
       }
       if (sizing) return;
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        const dir = e.key === "ArrowLeft" ? -1 : 1;
-        if (story) step(dir);
-        else move(dir);
-      }
+      const key = e.key.toLowerCase();
+      const nativeAction = target.closest("button:focus-visible,a");
+      if (key === "arrowleft" || key === "arrowright") {
+        if (target.closest('[role="slider"]')) return;
+        move(key === "arrowleft" ? -1 : 1);
+      } else if (key === "r") resetRotation((n) => n + 1);
+      else if (key === "c") open("Collection");
+      else if (key === "b") open("Shopping bag");
+      else if (key === "enter" && !story && !nativeAction) play();
+      else if (key === " " && story && shot < 5 && !nativeAction)
+        pause((p) => !p);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("pointerdown", outside);
     window.addEventListener("keydown", keys);
@@ -162,12 +190,13 @@ export default function Home() {
       window.removeEventListener("pointerdown", outside);
       window.removeEventListener("keydown", keys);
     };
-  }, [panel, sizing, story]);
+  }, [panel, sizing, story, shot, reduced, ready]);
 
   return (
     <main className={"shop " + (detail ? "detail" : "")}>
       <Viewer
         {...{
+          rotationReset,
           cursor,
           shot,
           reduced,
@@ -204,13 +233,42 @@ export default function Home() {
         >
           VÉLORNE
         </button>
-        <div className="flex items-center gap-6 sm:gap-9">
+        <div className="tools">
+          <button
+            className="help"
+            popoverTarget="shortcuts"
+            aria-label="Keyboard shortcuts"
+          >
+            <span>?</span>
+          </button>
+          <div id="shortcuts" popover="auto">
+            <p>Keyboard shortcuts</p>
+            {[
+              ["← →", "Previous / next look"],
+              ["Enter", "Explore look"],
+              ["Space", "Pause / resume film"],
+              ["R", "Reset rotation"],
+              ["C", "Collection"],
+              ["B", "Shopping bag"],
+              ["Esc", "Close / exit film"],
+            ].map(([key, label]) => (
+              <div key={key}>
+                <kbd>{key}</kbd>
+                {label}
+              </div>
+            ))}
+          </div>
           <button
             onClick={() => open("Saved")}
             className="nav saved"
             aria-label={"Saved looks (" + saved.length + ")"}
           >
             <Heart size={20} fill={saved.length ? "currentColor" : "none"} />
+            {saved.length > 0 && (
+              <b aria-hidden className="badge">
+                {saved.length}
+              </b>
+            )}
           </button>
           <button
             className="nav"
@@ -233,6 +291,9 @@ export default function Home() {
           <p className="tag">Detail &nbsp; {pad(shot)} / 04</p>
           <h1>{look.story[shot - 1][0]}</h1>
           <p>{look.story[shot - 1][1]}</p>
+          <p className="spec">
+            {look.color} · {look.fabric}
+          </p>
         </article>
       )}
       <footer>
@@ -243,11 +304,29 @@ export default function Home() {
           >
             <Arrow />
           </button>
-          <div className="digits" aria-live="polite">
-            <span>
-              {story ? pad(Math.min(4, Math.max(1, shot))) : pad(index + 1)}
-            </span>
-            <i /> {story ? "04" : "05"}
+          <div className="indicator">
+            <div className="digits" aria-live="polite">
+              <span>
+                {story ? pad(Math.min(4, Math.max(1, shot))) : pad(index + 1)}
+              </span>
+              <i /> {story ? "04" : "05"}
+            </div>
+            {!story && (
+              <div className="ticks" role="group" aria-label="Jump to look">
+                {looks.map((item, i) => (
+                  <button
+                    key={item.id}
+                    aria-label={"Go to " + item.name}
+                    aria-current={i === index ? "true" : undefined}
+                    onClick={() => {
+                      if (i !== index) move(wrap(i - index + 2) - 2);
+                    }}
+                  >
+                    <i />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <button
             aria-label={story ? "Next detail" : "Next look"}
@@ -264,7 +343,10 @@ export default function Home() {
             key={look.id}
           >
             <span>{look.name}</span>
-            <span className="price">${look.price}</span>
+            <span className="price">
+              ${look.price}
+              <ChevronRight aria-hidden size={14} />
+            </span>
           </button>
           <div
             className="sizing"

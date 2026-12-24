@@ -3,6 +3,8 @@ export type Look = {
   name: string;
   price: number;
   color: string;
+  swatch: string;
+  fabric: string;
   composition: string;
   cut: string;
   story: [string, string][];
@@ -10,6 +12,8 @@ export type Look = {
 export const looks: Look[] = [
   {
     id: "nuit",
+    swatch: "#242323",
+    fabric: "Silk crêpe",
     name: "The Nuit Gown",
     price: 510,
     color: "Ink black",
@@ -30,6 +34,8 @@ export const looks: Look[] = [
   },
   {
     id: "sable",
+    swatch: "#d8bb93",
+    fabric: "Silk / viscose",
     name: "The Sable Dress",
     price: 345,
     color: "Champagne",
@@ -53,6 +59,8 @@ export const looks: Look[] = [
   },
   {
     id: "roselle",
+    swatch: "#a1b6c5",
+    fabric: "Silk / cotton",
     name: "The Roselle Set",
     price: 425,
     color: "Porcelain / Mist blue",
@@ -79,6 +87,8 @@ export const looks: Look[] = [
   },
   {
     id: "ivoire",
+    swatch: "#f2ead7",
+    fabric: "Linen / cotton",
     name: "The Ivoire Mini",
     price: 310,
     color: "Warm ivory",
@@ -99,6 +109,8 @@ export const looks: Look[] = [
   },
   {
     id: "terre",
+    swatch: "#8c442f",
+    fabric: "Silk satin",
     name: "The Terre Dress",
     price: 385,
     color: "Burnt umber",

@@ -29,6 +29,72 @@ const poses: Record<string, number> = {
   nuit: 0.26,
   terre: -0.26,
 };
+
+type ClothProfile = {
+  freq: number;
+  damp: number;
+  drag: number;
+  flare: number;
+  tilt: number;
+  wave: number;
+  cuffFreq: number;
+  cuffDamp: number;
+};
+
+// Material-tuned secondary motion matching each look's fabric weight and drape.
+const clothProfiles: Record<string, ClothProfile> = {
+  nuit: {
+    freq: 6.8,
+    damp: 0.36,
+    drag: 0.16,
+    flare: 0.15,
+    tilt: 0.055,
+    wave: 0.11,
+    cuffFreq: 12,
+    cuffDamp: 0.45,
+  },
+  terre: {
+    freq: 8.2,
+    damp: 0.38,
+    drag: 0.135,
+    flare: 0.135,
+    tilt: 0.055,
+    wave: 0.1,
+    cuffFreq: 12,
+    cuffDamp: 0.45,
+  },
+  roselle: {
+    freq: 11.4,
+    damp: 0.46,
+    drag: 0.08,
+    flare: 0.095,
+    tilt: 0.048,
+    wave: 0.075,
+    cuffFreq: 10.6,
+    cuffDamp: 0.4,
+  },
+  sable: {
+    freq: 10.0,
+    damp: 0.43,
+    drag: 0.095,
+    flare: 0.11,
+    tilt: 0.05,
+    wave: 0.08,
+    cuffFreq: 12.2,
+    cuffDamp: 0.44,
+  },
+  ivoire: {
+    freq: 12.6,
+    damp: 0.48,
+    drag: 0.08,
+    flare: 0.13,
+    tilt: 0.055,
+    wave: 0.07,
+    cuffFreq: 13,
+    cuffDamp: 0.48,
+  },
+};
+
 const panels = 10;
 const shoulder = (s: Side) => new V(s * 1.42, 4.51, -0.105);
 const elbow = (s: Side) => new V(s * 1.9, 2.36, -0.09);
@@ -60,20 +126,34 @@ class Joint extends T.Bone {
 }
 
 // A damped mass follows its moving anchor. Substeps keep it stable at low fps.
+// When paused (dt === 0, snap === false), preserve current deformation instead
+// of snapping flat.
 class Spring {
   value = new V();
   velocity = new V();
-  advance(target: V, dt: number, frequency: number, damping: number) {
+  advance(
+    target: V,
+    dt: number,
+    frequency: number,
+    damping: number,
+    snap = false,
+  ) {
+    if (snap) {
+      this.value.copy(target);
+      this.velocity.setScalar(0);
+      return this.value;
+    }
+    if (dt <= 0) return this.value;
     for (let left = Math.min(dt, 0.12); left > 0; left -= 1 / 120) {
       const h = Math.min(left, 1 / 120);
+      const decay = Math.max(0, 1 - 2 * frequency * damping * h);
       this.velocity
-        .multiplyScalar(1 - 2 * frequency * damping * h)
+        .multiplyScalar(decay)
         .addScaledVector(target, frequency ** 2 * h)
         .addScaledVector(this.value, -(frequency ** 2) * h);
       this.value.addScaledVector(this.velocity, h);
     }
     if (
-      !dt ||
       this.value.distanceToSquared(target) + this.velocity.lengthSq() < 1e-7
     ) {
       this.value.copy(target);
@@ -127,7 +207,8 @@ export function makeRig(
 ) {
   const pose = poses[id],
     depth = hemDepth[id],
-    long = depth > 6;
+    long = depth > 6,
+    cloth = clothProfiles[id] ?? clothProfiles.sable;
   const joints: Joint[] = [];
   const bone = (v = new V()) => {
     const b = new Joint(v, joints.length);
@@ -146,12 +227,16 @@ export function makeRig(
     cuff: bone(elbow(s)),
     lag: new Spring(),
   }));
-  const skirt = Array.from({ length: panels }, (_, i) => ({
-    joint: bone(),
-    lag: new Spring(),
-    x: sin((i * 2 * PI) / panels),
-    z: cos((i * 2 * PI) / panels),
-  }));
+  const skirt = Array.from({ length: panels }, (_, i) => {
+    const angle = (i * 2 * PI) / panels;
+    return {
+      joint: bone(),
+      lag: new Spring(),
+      angle,
+      x: sin(angle),
+      z: cos(angle),
+    };
+  });
   const skeleton = new T.Skeleton(joints);
   const group = new T.Group();
   const meshes: T.SkinnedMesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
@@ -240,7 +325,7 @@ export function makeRig(
           (sleeve ? 1 : smooth(1.36, 1.87, u)) * (1 - smooth(3.69, 4.96, y));
         const b = 1 - smooth(1.93, 2.77, y);
         const drape = sleeve
-          ? (id === "roselle" ? 0.85 : 0.28) * (1 - smooth(1.32, 3.38, y))
+          ? (id === "roselle" ? 0.88 : 0.34) * (1 - smooth(1.32, 3.38, y))
           : 0;
         bind(chest, 1 - a);
         bind(limb.arm, a * (1 - b) * (1 - drape));
@@ -276,34 +361,49 @@ export function makeRig(
       if (o instanceof T.Mesh) skin(o, source === form);
     });
   let previousYaw: number | undefined;
+  let wavePhase = 0;
   let sleeping = false;
   const contact = sides.map((s) => ankle(s, pose));
   const clearance = [0, 0];
-  function apply(frame: WalkFrame, dt: number, blend = 1, gesture = 0) {
-    const { feet, drive, lead, transfer, swing, lean, heading } = frame;
+  function apply(
+    frame: WalkFrame,
+    dt: number,
+    blend = 1,
+    gesture = 0,
+    breath = 0,
+    snap = false,
+  ) {
+    const { feet, drive, lead, transfer, swing, lean, heading, step } = frame;
     if (
+      !snap &&
       sleeping &&
       heading === previousYaw &&
       blend === 1 &&
       drive === 0 &&
       gesture === 0 &&
-      lead === 0
+      lead === 0 &&
+      breath === 0
     )
       return false;
     const rate =
-      dt && previousYaw !== undefined
-        ? M.clamp((heading - previousYaw) / Math.max(dt, 1 / 120), -4, 4)
+      dt > 0 && previousYaw !== undefined && !snap
+        ? M.clamp((heading - previousYaw) / Math.max(dt, 1 / 120), -4.5, 4.5)
         : 0;
     previousYaw = heading;
+    const absRate = Math.abs(rate);
+    const waveEnergy = Math.min(1, drive * 0.85 + absRate * 0.28);
+    if (dt > 0) wavePhase += dt * (4.2 + drive * 4.4 + absRate * 2.1);
+
+    // Expressive pelvis drop/pop, axial twist, and subtle lumbar pitch rhythm.
     const twist = rotate(
-      0,
-      -swing * 0.119 + gesture * 0.04,
-      -transfer * 0.051 - gesture * 0.028,
+      drive * 0.024 * cos(2 * PI * step) + breath * 0.004,
+      -swing * 0.195 + gesture * 0.06,
+      -transfer * 0.092 - gesture * 0.036,
     );
     const hips = sides.map((s) => hip(s).applyQuaternion(twist));
-    let rise = -(0.048 * drive + 0.018 * gesture ** 2);
-    // Respect the maximum leg reach at double support. The pelvis rises as
-    // the free leg passes the supporting one, then lowers for heel strike.
+    let rise = -(0.055 * drive + 0.02 * gesture ** 2);
+    // Respect maximum leg reach at double support. The pelvis rises cleanly
+    // over the supporting stance leg and dips softly into each heel strike.
     for (let i = 0; i < 2; i++) {
       const s = sides[i],
         a = feet[i].position,
@@ -311,29 +411,36 @@ export function makeRig(
       const reach =
         hip(s).distanceTo(knee(s)) +
         knee(s).distanceTo(ankle(s, pose)) -
-        0.012 * drive;
+        0.015 * drive;
       const span = (h.x - a.x) ** 2 + (h.z - a.z) ** 2;
       rise = Math.min(
         rise,
         a.y + Math.sqrt(Math.max(0, reach ** 2 - span)) - h.y,
       );
     }
-    const offset = new V(gesture * 0.055, rise, 0);
+    const offset = new V(gesture * 0.065, rise, 0);
     pelvis.setPose(offset, twist);
+
+    // Thoracic counter-rotation levels shoulders smoothly against hip swing.
     const upper = rotate(
-      lean,
-      lead * 0.54 + swing * 0.112 - gesture * 0.063,
-      transfer * 0.032 + gesture * 0.021,
+      lean + breath * 0.014,
+      lead * 0.56 + swing * 0.185 - gesture * 0.082,
+      transfer * 0.068 + gesture * 0.025 + breath * 0.005,
     );
-    chest.setPose(pelvis.transform(ribs), upper);
+    const chestPos = pelvis.transform(ribs);
+    chestPos.y += breath * 0.024;
+    chest.setPose(chestPos, upper);
+
+    // Head anticipates turns and floats calmly above the moving shoulders.
     head.setPose(
       chest.transform(neck),
       rotate(
-        -drive * 0.027,
-        lead * 0.96 - swing * 0.036 - gesture * 0.15,
-        -transfer * 0.015,
+        -drive * 0.03 + breath * 0.008,
+        lead * 1.04 - swing * 0.065 - gesture * 0.16,
+        -transfer * 0.025 - breath * 0.004,
       ),
     );
+
     const knees: V[] = [];
     for (let i = 0; i < 2; i++) {
       const s = sides[i],
@@ -349,21 +456,21 @@ export function makeRig(
         shin = k.distanceTo(ankle(s, pose));
       const along =
         (thigh * thigh - shin * shin + length * length) / (2 * length);
-      const pole = new V(0.05 * s, 0, 1).applyQuaternion(yaw(f.angle * 0.26));
+      const pole = new V(0.055 * s, 0, 1).applyQuaternion(yaw(f.angle * 0.34));
       pole.addScaledVector(down, -pole.dot(down)).normalize();
       const bend = Math.sqrt(Math.max(0, thigh ** 2 - along ** 2));
       const joint = h
         .clone()
         .addScaledVector(down, along)
         .addScaledVector(pole, bend);
-      // Keep the sculpted knee position at rest.
+      // Preserve the sculpted resting knee silhouette at stillness.
       joint.lerp(
         k,
         1 -
           Math.max(
             drive,
             smooth(0.001, 0.045, f.clearance),
-            Math.abs(gesture) * 0.46,
+            Math.abs(gesture) * 0.5,
           ),
       );
       knees.push(joint);
@@ -382,28 +489,55 @@ export function makeRig(
         ),
       );
       l.shoe.setPose(a, rotate(f.pitch, f.angle, 0));
+
+      // Graceful runway arm swing with outward poise and delayed elbow bend.
       const sweep = s * swing;
+      const forwardBend = Math.max(0, sweep + 0.25);
+      const armOut = -s * (0.062 * drive + Math.abs(gesture) * 0.052 + breath * 0.01);
       const upperArm = upper
         .clone()
-        .multiply(rotate(sweep * 0.219 + drive * 0.042, 0, -s * drive * 0.073));
+        .multiply(rotate(sweep * 0.35 + drive * 0.04, 0, armOut));
       const fore = upperArm
         .clone()
         .multiply(
-          rotate(-drive * 0.119 + transfer * s * 0.048, 0, -s * 0.017 * drive),
+          rotate(
+            -(0.06 + 0.175 * forwardBend) * drive +
+              transfer * s * 0.065 +
+              M.clamp(rate * s * 0.03, -0.1, 0.1),
+            M.clamp(-rate * 0.035, -0.12, 0.12),
+            -s * (0.025 * drive + Math.abs(rate) * 0.018),
+          ),
         );
       l.arm.setPose(chest.transform(shoulder(s)), upperArm);
       l.forearm.setPose(l.arm.transform(elbow(s)), fore);
-      // Gathered sleeves lag the elbow; the lace cuff travels with the sleeve.
-      const lag = l.lag.advance(
-        new V(rate * 0.018, 0.046 * drive, sweep * 0.25 + rate * s * 0.085),
-        dt,
-        16,
-        0.59,
+
+      // Gathered silk sleeves and lace cuffs bounce softly with heel strikes
+      // and trail elbow rotation during turns.
+      const cuffTarget = new V(
+        rate * 0.028 * s,
+        -rise * 0.38 + drive * 0.07 + breath * 0.014,
+        sweep * 0.34 + rate * s * 0.115,
       );
-      l.cuff.setPose(l.forearm.position.clone().add(lag), fore);
+      const lag = l.lag.advance(
+        cuffTarget,
+        dt,
+        cloth.cuffFreq,
+        cloth.cuffDamp,
+        snap,
+      );
+      const cuffTilt = rotate(
+        M.clamp(lag.z * 0.22, -0.22, 0.22),
+        M.clamp(-rate * 0.045, -0.14, 0.14),
+        M.clamp(lag.x * 0.22, -0.2, 0.2),
+      );
+      l.cuff.setPose(l.forearm.position.clone().add(lag), fore.clone().multiply(cuffTilt));
     }
+
+    // Layered skirt physics: inertial translation, centrifugal bell flare,
+    // helical turn swirl, traveling hem ripple, and hinged angular panel tilt.
+    const centrifugal = Math.min(0.65, absRate * absRate * 0.12);
     for (const panel of skirt) {
-      const { x, z } = panel;
+      const { x, z, angle } = panel;
       const k = x * 0.5 + 0.5;
       const kneeZ = mix(knees[0].z - knee(-1).z, knees[1].z - knee(1).z, k);
       const shoeZ = mix(
@@ -411,38 +545,57 @@ export function makeRig(
         feet[1].position.z - ankle(1, pose).z,
         k,
       );
-      const drag = long ? 0.165 : 0.064;
+      const ripple =
+        cloth.wave *
+        waveEnergy *
+        (0.65 * sin(angle * 2 - wavePhase) +
+          0.35 * sin(angle * 3 + wavePhase * 1.37));
+      const flareOut =
+        cloth.flare * (centrifugal + drive * 0.36 + Math.abs(breath) * 0.06);
+      const drag = cloth.drag;
       const target = new V(
-        -rate * z * drag - transfer * drag,
-        -rise * 0.43 + Math.abs(rate) * drag * 0.35,
-        rate * x * drag - drive * drag * 1.6 + transfer * x * drag,
+        -rate * z * drag * 1.05 - transfer * drag * 0.85 + x * (flareOut + ripple * 0.5),
+        -rise * 0.42 + absRate * drag * 0.32 + Math.abs(ripple) * 0.09 + breath * 0.01,
+        rate * x * drag * 1.05 -
+          drive * drag * 1.3 +
+          transfer * x * drag * 0.75 +
+          z * (flareOut + ripple * 0.58),
       );
       const lag = panel.lag.advance(
         target,
         dt,
-        (long ? 9.3 : 13.7) + x * 0.91 + z * 0.66,
-        long ? 0.49 : 0.58,
+        cloth.freq + x * 0.95 + z * 0.72,
+        cloth.damp,
+        snap,
       );
       const push = long
-        ? mix(kneeZ, shoeZ, 0.69)
-        : kneeZ * Math.min(1, depth / 4.2);
-      // Keep the moving surface outside both kneecaps. The leading
-      // shoe also pushes the silk forward on the floor-length gown.
+        ? mix(kneeZ, shoeZ, 0.72)
+        : kneeZ * Math.min(1, depth / 4.0);
+      // Keep moving fabric clear of forward knees and floor-length gown toes.
       const reach = Math.max(knees[0].z, knees[1].z);
-      const kneeGuard = Math.max(0, reach - 0.48) * 0.48;
+      const kneeGuard = Math.max(0, reach - 0.44) * 0.56;
       const toeGuard =
         id === "nuit"
-          ? Math.max(0, feet[0].position.z - 0.44, feet[1].position.z) * 0.53
-          : 0;
+          ? Math.max(0, feet[0].position.z - 0.4, feet[1].position.z) * 0.58
+          : id === "terre"
+            ? Math.max(0, knees[0].z - 0.35, knees[1].z - 0.35) * 0.44
+            : 0;
       const guard = (long ? toeGuard : kneeGuard) * Math.max(0, z);
-      const extra = drive * (long ? 0.57 : 0.32);
-      const delta = new V(
-        lag.x + x * extra * 0.65,
-        lag.y + Math.abs(push) * 0.085,
-        lag.z + push * 0.91 + z * extra + guard,
+      const extra = drive * (long ? 0.5 : 0.24);
+      const dx = M.clamp(lag.x + x * extra * 0.6, -0.58, 0.58);
+      const dz = M.clamp(lag.z + push * 0.92 + z * extra + guard, -0.85, 0.95);
+      const dy = M.clamp(lag.y + Math.abs(push) * 0.085, -0.35, 0.45);
+      // Gentle radial/trailing tilt hinged from the waist so fluted and long
+      // hems bloom smoothly without skewing fitted skirt silhouettes.
+      const tiltX = M.clamp((dz * 0.6 + lag.z * 0.5) * cloth.tilt, -0.095, 0.095);
+      const tiltZ = M.clamp((dx * 0.6 + lag.x * 0.5) * cloth.tilt, -0.095, 0.095);
+      const swirlY = M.clamp(-rate * (long ? 0.05 : 0.032), -0.1, 0.1);
+      panel.joint.setPose(
+        offset.clone().add(new V(dx, dy, dz)),
+        twist.clone().multiply(rotate(tiltX, swirlY, tiltZ)),
       );
-      panel.joint.setPose(offset.clone().add(delta), twist);
     }
+
     let settling = false;
     for (let i = 0; i < joints.length; i++) {
       const b = joints[i];
@@ -463,7 +616,12 @@ export function makeRig(
     }
     settling ||= skirt.some((p) => p.lag.velocity.lengthSq() > 0.00001);
     sleeping =
-      !settling && drive === 0 && lead === 0 && gesture === 0 && blend === 1;
+      !settling &&
+      drive === 0 &&
+      lead === 0 &&
+      gesture === 0 &&
+      breath === 0 &&
+      blend === 1;
     return settling;
   }
   return {

@@ -6,6 +6,10 @@ const axis = new V(0, 1, 0);
 export const yaw = (a: number) => new Q().setFromAxisAngle(axis, a);
 export const smooth = (a: number, b: number, t: number) =>
   MathUtils.smoothstep(t, a, b);
+export const smoother = (a: number, b: number, t: number) => {
+  const x = MathUtils.clamp((t - a) / (b - a), 0, 1);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+};
 const { sin, cos, PI } = Math;
 const mix = MathUtils.lerp;
 export const sides = [-1, 1] as const;
@@ -15,13 +19,17 @@ export const ankle = (s: Side, pose: number) =>
   new V(0.047 + s * (0.403 - 0.62 * pose), -8.49, -0.192 - 0.63 * s);
 export const knee = (s: Side) => new V(0.425 * s, -4.21, 0.06 - 0.29 * s);
 export const hip = (s: Side) => new V(0.73 * s, 0.02, -0.09);
-export const walkSeconds = 2.24;
-const cadence = 0.445;
+
+// Snappier four-step editorial runway cadence.
+export const walkSeconds = 1.92;
+const cadence = 0.395;
+const leadIn = 0.095;
 
 // Interpolate the centre of mass through double-support positions. Clamped
-// endpoint speeds keep the first weight change and last recovery unhurried.
+// endpoint speeds keep the weight transfer into and out of stance unhurried.
 function travel(points: V[], t: number) {
-  const i = Math.min(3, Math.floor(t)),
+  const lastSeg = points.length - 2;
+  const i = Math.min(lastSeg, Math.floor(t)),
     f = t - i;
   const a = points[i],
     b = points[i + 1];
@@ -31,7 +39,8 @@ function travel(points: V[], t: number) {
         .sub(points[i - 1])
         .multiplyScalar(0.5)
     : new V();
-  const vb = i < 3 ? points[i + 2].clone().sub(a).multiplyScalar(0.5) : new V();
+  const vb =
+    i < lastSeg ? points[i + 2].clone().sub(a).multiplyScalar(0.5) : new V();
   return a
     .clone()
     .lerp(b, f * f * (3 - 2 * f))
@@ -60,6 +69,8 @@ export type WalkFrame = {
   step: number;
   lean: number;
 };
+export type WalkMode = "enter" | "exit" | "wing";
+
 export function rest(pose: number, heading: number): WalkFrame {
   return {
     position: new V(),
@@ -79,8 +90,8 @@ export function rest(pose: number, heading: number): WalkFrame {
   };
 }
 
-// Each shoe has three fixed footprints. Only one foot can leave the ground
-// during a step. Project a heel strike and a toe-off around the shoe contacts.
+// Each shoe visits fixed world footprints. Only one foot leaves the ground at
+// a time, with pronounced stiletto push-off, curved leg sweep, and soft strike.
 function footAt(
   prints: Step[],
   s: Side,
@@ -88,28 +99,32 @@ function footAt(
   t: number,
   origin: V,
   heading: number,
+  lift = 0.56,
+  pitchAmp = 0.44,
+  sweepOut = 0.34,
 ): Foot {
   const first = s === order ? 0 : 1;
-  const i = t >= first + 2 ? 1 : 0;
+  const maxStep = prints.length - 2;
+  const i = Math.min(maxStep, t >= first + 2 ? 1 : 0);
   const a = prints[i],
     b = prints[i + 1];
-  const u = MathUtils.clamp((t - first - 2 * i - 0.045) / 0.935, 0, 1);
-  const last = s !== order && i === 1;
-  const flight = sin(PI * u) ** 2;
-  const angle = mix(a.angle, b.angle, smooth(0.015, 0.88, u));
-  const pos = a.position.clone().lerp(b.position, smooth(0.09, 0.93, u));
+  const u = MathUtils.clamp((t - first - 2 * i - 0.04) / 0.92, 0, 1);
+  const last = s !== order && i === maxStep;
+  const flight = sin(PI * u) ** 1.65;
+  const angle = mix(a.angle, b.angle, smoother(0.02, 0.9, u));
+  const pos = a.position.clone().lerp(b.position, smooth(0.07, 0.94, u));
   const pitch =
-    (0.207 * sin(PI * smooth(0, 0.76, u)) -
-      0.092 * sin(PI * smooth(0.65, 1, u))) *
-    (last ? 0.66 : 1);
-  const clearance = (last ? 0.235 : 0.315) * flight;
+    (pitchAmp * sin(PI * smooth(0, 0.68, u)) -
+      (pitchAmp * 0.32) * sin(PI * smooth(0.62, 1, u))) *
+    (last ? 0.64 : 1);
+  const clearance = lift * (last ? 0.62 : 1) * flight;
   const pivot = pitch > 0 ? 1.8 : -0.15;
   const height = -8.49 - floor;
   const dz = pivot * (1 - cos(pitch)) + height * sin(pitch);
   pos.add(
     turn(
       new V(
-        s * 0.24 * flight,
+        s * sweepOut * flight,
         clearance + height * (cos(pitch) - 1) + pivot * sin(pitch),
         dz,
       ),
@@ -126,20 +141,42 @@ export function planWalk(
   to: number,
   direction: number,
   length = 1,
+  mode: WalkMode = "enter",
 ) {
-  const order = -direction;
-  const course = -direction * 1.12;
+  const dir = direction || 1;
+  const order = -dir;
+  const isExit = mode === "exit";
+  const isWing = mode === "wing";
+
+  // Align travel direction with stage motion: incoming enters on a graceful
+  // front-diagonal; outgoing turns away into back-three-quarter depth.
+  const course = isExit
+    ? -dir * 2.18
+    : isWing
+      ? -dir * 0.86
+      : -dir * 0.72;
+  const total = (isExit ? 13.8 : isWing ? 8.2 : 15.8) * length;
+  const lateralOffset = isWing ? 0.36 : 0.24;
   const track = (lateral: number, forward: number) =>
     turn(new V(lateral, -8.49, forward * length), course);
-  const destination = turn(new V(0, 0, 11.3 * length), course);
+  const destination = turn(new V(0, 0, total), course);
+
+  const mid1 = isExit ? 4.2 : isWing ? 2.5 : 4.75;
+  const mid2 = isExit ? 9.1 : isWing ? 5.5 : 10.35;
+  const footYaw1 = isExit ? course + dir * 0.16 : course - dir * 0.12;
+  const footYaw2 = isExit ? -dir * 1.15 : course - dir * 0.04;
+
   const prints = sides.map((s) => [
     { position: turn(ankle(s, pose), from), angle: from },
     {
-      position: track(s * 0.49, s === order ? 3.28 : 7.3),
-      angle: course + (s === order ? 0.14 : 0) * direction,
+      position: track(s * lateralOffset, s === order ? mid1 : mid2),
+      angle:
+        (s === order ? footYaw1 : footYaw2) +
+        (s === order ? 0.08 : -0.04) * dir,
     },
     { position: turn(ankle(s, pose), to).add(destination), angle: to },
   ]);
+
   const middle = (a: V, b: V) => a.clone().lerp(b, 0.5).setY(0);
   const [lead, follow] =
     order === 1 ? [prints[1], prints[0]] : [prints[0], prints[1]];
@@ -150,22 +187,121 @@ export function planWalk(
     middle(follow[1].position, lead[2].position),
     destination,
   ];
-  // The eyes initiate a turn. The shoulders follow, then the supporting hip.
-  const angle = (t: number) =>
-    mix(from, course, smooth(-0.06, 1.28, t)) +
-    (to - course) * smooth(2.21, 4.04, t);
+
+  // Eyes initiate turns, shoulders follow, hips settle last. Incoming opens
+  // slightly more into profile mid-stride before sweeping front onto the mark.
+  const midHeading = isExit
+    ? -dir * 2.18
+    : isWing
+      ? -dir * 0.92
+      : course - dir * 0.28;
+  const angle = (raw: number) => {
+    if (isExit) {
+      return (
+        mix(from, midHeading, smoother(-0.18, 1.55, raw)) +
+        (to - midHeading) * smoother(1.95, 4.32, raw)
+      );
+    }
+    return (
+      mix(from, midHeading, smoother(-0.12, 1.32, raw)) +
+      (to - midHeading) * smoother(1.98, 4.25, raw)
+    );
+  };
+
+  const lift = isWing ? 0.34 : isExit ? 0.48 : 0.56;
+  const pitchAmp = isWing ? 0.28 : isExit ? 0.39 : 0.44;
+  const sweepOut = isWing ? 0.22 : 0.34;
+  const swayAmp = isWing ? 0.18 : 0.32;
+
   function sample(seconds: number): WalkFrame {
-    const raw = (seconds - 0.145) / cadence;
+    const raw = (seconds - leadIn) / cadence;
     const t = MathUtils.clamp(raw, 0, 4);
     const heading = angle(raw);
-    const drive = smooth(-0.31, 0.66, raw) * (1 - smooth(3.03, 4.35, raw));
+    const drive = smooth(-0.32, 0.58, raw) * (1 - smooth(3.15, 4.48, raw));
     const transfer = -order * sin(PI * t) * drive;
-    const swing = -order * cos(PI * (t - 0.065)) * drive;
+    const swing = -order * cos(PI * (t - 0.08)) * drive;
     const position = travel(path, t).add(
-      turn(new V(transfer * 0.14, 0, 0), heading),
+      turn(new V(transfer * swayAmp, 0, 0), heading),
     );
     const feet = prints.map((f, i) =>
-      footAt(f, sides[i], order, t, position, heading),
+      footAt(f, sides[i], order, t, position, heading, lift, pitchAmp, sweepOut),
+    );
+    return {
+      position,
+      heading,
+      feet,
+      drive,
+      swing,
+      transfer,
+      step: t,
+      lead: angle(raw + 0.45) - heading,
+      lean:
+        drive * 0.036 +
+        0.026 * sin(PI * smooth(-0.22, 0.85, raw)) -
+        0.024 * sin(PI * smooth(3.0, 4.48, raw)),
+    };
+  }
+  return { sample, destination };
+}
+
+// Graceful heeled pivot-walk in place used during the product story film.
+// Feet lift and step around the turn circle so heels never twist on the floor.
+export function planTurn(
+  pose: number,
+  from: number,
+  mid: number,
+  to: number,
+  duration = 1.9,
+  stepRadius = 0.28,
+) {
+  const delta = mid - from + (to - mid);
+  const turnSign = Math.sign(mid - from || delta || 1);
+  const order: Side = turnSign > 0 ? -1 : 1;
+  const a1 = mix(from, mid, 0.65);
+  const a2 = mid;
+  const prints = sides.map((s) => {
+    const stepShift = s === order ? stepRadius : -stepRadius * 0.55;
+    return [
+      { position: turn(ankle(s, pose), from), angle: from },
+      {
+        position: turn(
+          new V(s * 0.34, -8.49, stepShift),
+          s === order ? a1 : a2,
+        ),
+        angle: s === order ? a1 : a2,
+      },
+      { position: turn(ankle(s, pose), to), angle: to },
+    ];
+  });
+  const middle = (a: V, b: V) => a.clone().lerp(b, 0.5).setY(0);
+  const [lead, follow] =
+    order === 1 ? [prints[1], prints[0]] : [prints[0], prints[1]];
+  const path = [
+    new V(),
+    middle(follow[0].position, lead[1].position).multiplyScalar(0.55),
+    middle(prints[1][1].position, prints[0][1].position).multiplyScalar(0.55),
+    middle(follow[1].position, lead[2].position).multiplyScalar(0.55),
+    new V(),
+  ];
+
+  const angle = (raw: number) =>
+    mix(from, mid, smoother(-0.1, 2.0, raw)) +
+    (to - mid) * smoother(1.9, 4.15, raw);
+
+  const stepCadence = (duration - 0.14) / 4;
+  function sample(seconds: number): WalkFrame {
+    const raw = (seconds - 0.04) / Math.max(0.2, stepCadence);
+    const t = MathUtils.clamp(raw, 0, 4);
+    const heading = angle(raw);
+    const env = smooth(-0.2, 0.6, raw) * (1 - smooth(3.15, 4.3, raw));
+    const drive = env * Math.min(1, 0.45 + Math.abs(mid - from) * 0.28 + Math.abs(to - mid) * 0.22);
+    const transfer = -order * sin(PI * t) * drive * 0.85;
+    const swing = -order * cos(PI * (t - 0.08)) * drive * 0.72;
+    const position = travel(path, t).add(
+      turn(new V(transfer * 0.18, 0, 0), heading),
+    );
+    const feet = prints.map((f, i) =>
+      footAt(f, sides[i], order, t, position, heading, 0.34, 0.3, 0.18),
     );
     return {
       position,
@@ -176,13 +312,11 @@ export function planWalk(
       transfer,
       step: t,
       lead: angle(raw + 0.42) - heading,
-      lean:
-        drive * 0.033 +
-        0.024 * sin(PI * smooth(-0.25, 0.8, raw)) -
-        0.022 * sin(PI * smooth(3, 4.45, raw)),
+      lean: 0.018 * sin(PI * smooth(0, 4, t)) * Math.sign(mid - from || 1),
     };
   }
-  return { sample, destination };
+  return { sample, duration, destination: new V() };
 }
 
 export type Walk = ReturnType<typeof planWalk>;
+export type Turn = ReturnType<typeof planTurn>;
