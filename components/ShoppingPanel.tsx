@@ -108,7 +108,7 @@ export function ShoppingPanel({
           <>
             {panel === "Saved" && !saved.length && (
               <div className="empty">
-                <p>Save the looks you love with the heart in the collection.</p>
+                <p>Use the heart icon in Collection to save looks here.</p>
                 <button className="dark" onClick={() => open("Collection")}>
                   Browse collection <ArrowRight />
                 </button>
@@ -294,8 +294,8 @@ export function ShoppingPanel({
             }}
           >
             <p>
-              Demo checkout. Use sample details. No payment will be taken and no
-              data will be sent.
+              Demo checkout. Enter sample details. This form takes no payment
+              and keeps your data in the browser.
             </p>
             <label>
               Email
@@ -334,7 +334,7 @@ export function ShoppingPanel({
         )}
         {panel === "Order complete" && (
           <>
-            <p>Your demo order is complete. No charge or shipment was made.</p>
+            <p>Demo order complete. Nothing was charged or shipped.</p>
             <button className="dark" onClick={() => open(null)}>
               Return to collection <ArrowRight />
             </button>

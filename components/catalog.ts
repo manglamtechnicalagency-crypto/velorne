@@ -18,17 +18,11 @@ export const looks: Look[] = [
     price: 510,
     color: "Ink black",
     composition: "100% silk crêpe",
-    cut: "A high halter neckline and a fitted waist open into a floor-length skirt.",
+    cut: "Floor-length gown with a high halter neckline and fitted waist.",
     story: [
-      [
-        "A high halter",
-        "The collar follows the neck, leaving the shoulders bare.",
-      ],
-      ["Silk crêpe", "A quiet sheen catches the light across the bodice."],
-      [
-        "A long line",
-        "Shaped through the waist, the skirt falls in a single sweep.",
-      ],
+      ["High halter", "Closes at the neck with bare shoulders."],
+      ["Silk crêpe", "Low sheen across the bodice."],
+      ["Long line", "Fitted through the waist. The skirt falls in one sweep."],
       ["To the floor", "Fine folds add volume at the hem."],
     ],
   },
@@ -40,21 +34,12 @@ export const looks: Look[] = [
     price: 345,
     color: "Champagne",
     composition: "72% silk, 28% viscose",
-    cut: "A slim long-sleeve dress with soft gathers and an asymmetric skirt.",
+    cut: "Slim long-sleeve dress with gathers and an asymmetric skirt.",
     story: [
-      [
-        "A close collar",
-        "A slim collar frames the neck above long, fitted sleeves.",
-      ],
-      ["Soft gathers", "Bias folds cross the bodice in champagne silk."],
-      [
-        "A fine belt",
-        "A narrow band fastens with a polished gold-tone buckle.",
-      ],
-      [
-        "An angled hem",
-        "The diagonal cut reveals a little more leg on one side.",
-      ],
+      ["Close collar", "High, fitted neckline over long sleeves."],
+      ["Bias gathers", "Diagonal folds cross the champagne silk bodice."],
+      ["Belted waist", "Narrow band with a polished gold-tone buckle."],
+      ["Angled hem", "Cuts higher on one side."],
     ],
   },
   {
@@ -65,23 +50,23 @@ export const looks: Look[] = [
     price: 425,
     color: "Porcelain / Mist blue",
     composition: "Silk georgette blouse and cotton sateen skirt",
-    cut: "A printed off-shoulder blouse paired with a high-waisted, button-front skirt. Sold together in one size of your choice.",
+    cut: "Printed off-shoulder blouse and high-waisted, button-front skirt. Sold as one set in your chosen size.",
     story: [
       [
         "Off the shoulder,\nfinished in lace",
-        "A scalloped lace edge traces the neckline and gathers each sleeve below the elbow.",
+        "Scalloped lace trims the neckline and gathers each sleeve below the elbow.",
       ],
       [
-        "A miniature\nrose print",
-        "Delicate sprigs of roses scatter across the ivory silk, following each fold of the blouse.",
+        "Miniature\nrose print",
+        "Small rose sprigs cover the ivory silk across each fold.",
       ],
       [
-        "A fitted skirt,\nbuttoned in front",
-        "Pearl buttons in fine gold-tone settings run down the front of the mist-blue skirt.",
+        "Fitted skirt,\nbuttoned in front",
+        "Pearl buttons set in gold-tone metal run down the mist-blue front.",
       ],
       [
-        "A softly\nfluted hem",
-        "Narrow flutes open out below the knee, giving the fitted skirt room to move.",
+        "A fluted hem",
+        "Flutes widen below the knee so the skirt moves as you walk.",
       ],
     ],
   },
@@ -93,18 +78,15 @@ export const looks: Look[] = [
     price: 310,
     color: "Warm ivory",
     composition: "65% linen, 35% cotton",
-    cut: "A sleeveless A-line mini with a slim lacquered belt and pearl buttons.",
+    cut: "Sleeveless A-line mini with a lacquered belt and pearl buttons.",
     story: [
       ["Bare shoulders", "The armholes curve inwards to meet a high neckline."],
       [
         "Linen and cotton",
-        "The natural weave gives the ivory bodice a little structure.",
+        "The linen-cotton weave holds the shape of the bodice.",
       ],
-      [
-        "A line of pearl",
-        "Gold-rimmed buttons and a black belt mark the waist.",
-      ],
-      ["A short flare", "The skirt widens slightly from the hip to the thigh."],
+      ["Pearl buttons", "Gold-rimmed buttons and a black belt mark the waist."],
+      ["Short flare", "Widens slightly from hip to thigh."],
     ],
   },
   {
@@ -115,15 +97,12 @@ export const looks: Look[] = [
     price: 385,
     color: "Burnt umber",
     composition: "100% silk satin",
-    cut: "A fluid midi dress with narrow straps, a fine belt and a softly pleated skirt.",
+    cut: "Midi dress with narrow straps, matching belt, and pleated skirt.",
     story: [
-      ["Fine straps", "Narrow straps trace the shoulders."],
-      [
-        "Burnished satin",
-        "Deep umber silk picks up a copper glow in the light.",
-      ],
-      ["A defined waist", "A matching belt sits just above the natural waist."],
-      ["A midi length", "The skirt opens into loose waves at mid-calf."],
+      ["Thin straps", "Narrow straps over the shoulders."],
+      ["Burnished satin", "Deep umber silk with a warm copper sheen."],
+      ["Defined waist", "Matching belt sits just above the natural waist."],
+      ["Midi hem", "Pleated skirt hangs in loose waves to mid-calf."],
     ],
   },
 ];

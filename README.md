@@ -4,7 +4,7 @@ A single-page editorial fashion store built with Next.js App Router, TypeScript,
 
 ## Start locally
 
-Use Node.js 22.12 or newer and npm. The six GLBs, fallback renders, and font dependencies ship with the project. No API keys, asset builds, Python environment or external model host are needed to run the store.
+Use Node.js 22.12 or newer and npm. The six GLBs, fallback renders, and font dependencies ship with the project. You do not need API keys, asset builds, Python, or an external model host to run the store.
 
 ```powershell
 npm ci

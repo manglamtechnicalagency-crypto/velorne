@@ -5,7 +5,7 @@ import "@fontsource/barlow-condensed/latin-300.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Vélorne — Collection N° 01",
+  title: "Vélorne: Collection N° 01",
   description:
     "Explore five looks from the Vélorne collection in an interactive 3D runway.",
 };
