@@ -206,6 +206,9 @@ export default function Home() {
           ready,
           setReady,
         }}
+        onInteract={() => {
+          if (story && shot < 5) pause(true);
+        }}
       />
       <header className="mast">
         <button
@@ -245,9 +248,11 @@ export default function Home() {
             <p>Keyboard shortcuts</p>
             {[
               ["← →", "Previous / next look"],
+              ["Drag", "Rotate 3D look / detail"],
+              ["Scroll", "Zoom in / out"],
               ["Enter", "Explore look"],
               ["Space", "Pause / resume film"],
-              ["R", "Reset rotation"],
+              ["R", "Reset rotation & zoom"],
               ["C", "Collection"],
               ["B", "Shopping bag"],
               ["Esc", "Close / exit film"],
@@ -311,7 +316,7 @@ export default function Home() {
               </span>
               <i /> {story ? "04" : "05"}
             </div>
-            {!story && (
+            {!story ? (
               <div className="ticks" role="group" aria-label="Jump to look">
                 {looks.map((item, i) => (
                   <button
@@ -320,6 +325,26 @@ export default function Home() {
                     aria-current={i === index ? "true" : undefined}
                     onClick={() => {
                       if (i !== index) move(wrap(i - index + 2) - 2);
+                    }}
+                  >
+                    <i />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div
+                className="ticks story-ticks"
+                role="group"
+                aria-label="Jump to detail"
+              >
+                {[1, 2, 3, 4].map((n) => (
+                  <button
+                    key={n}
+                    aria-label={"Detail " + pad(n)}
+                    aria-current={shot === n ? "true" : undefined}
+                    onClick={() => {
+                      pause(true);
+                      setShot(n);
                     }}
                   >
                     <i />

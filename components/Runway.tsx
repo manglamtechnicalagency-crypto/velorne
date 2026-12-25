@@ -73,40 +73,48 @@ function mark(
 function Lighting() {
   return (
     <>
-      <hemisphereLight args={["#fffaf6", "#e3e4eb", 1.37]} />
+      <hemisphereLight args={["#fffaf6", "#e3e4eb", 1.38]} />
       <directionalLight
         position={[-5, 8, 5]}
-        intensity={1.59}
+        intensity={1.65}
         color="#fffaf4"
       />
-      <directionalLight position={[4, 6, -4]} intensity={1.35} />
-      <Environment frames={1} resolution={128}>
+      <directionalLight position={[4, 6, -4]} intensity={1.45} color="#f5f7fc" />
+      <directionalLight position={[0, 3, -6]} intensity={0.45} color="#ffffff" />
+      <Environment frames={1} resolution={256}>
         <Lightformer
           form="rect"
-          intensity={4}
+          intensity={4.2}
           position={[-4, 4, 3]}
           rotation={[0, Math.PI / 3, 0]}
-          scale={[2, 8, 1]}
+          scale={[2.2, 8.5, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={2.8}
+          intensity={3.0}
           position={[4, 2, 2]}
           rotation={[0, -Math.PI / 3, 0]}
-          scale={[1.4, 7, 1]}
+          scale={[1.6, 7.5, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={4}
+          intensity={4.2}
           position={[1, 5, -3]}
-          scale={[7, 2, 1]}
+          scale={[7.5, 2.2, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={2}
+          intensity={2.2}
           position={[0, 6, 0]}
           rotation={[Math.PI / 2, 0, 0]}
-          scale={[5, 3, 1]}
+          scale={[5.5, 3.2, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.6}
+          position={[0, 1.5, 5]}
+          rotation={[0, Math.PI, 0]}
+          scale={[6, 4, 1]}
         />
       </Environment>
     </>
@@ -115,13 +123,15 @@ function Lighting() {
 
 function Title({ width, label }: { width: number; label: string }) {
   const material = useRef<T.MeshBasicMaterial>(null!);
-  const invalidate = useThree((s) => s.invalidate);
+  const { invalidate, gl } = useThree();
   const texture = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 2048;
     canvas.height = 512;
-    return new T.CanvasTexture(canvas);
-  }, []);
+    const tex = new T.CanvasTexture(canvas);
+    tex.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+    return tex;
+  }, [gl]);
   useEffect(() => {
     let cancelled = false;
     const font = '300 320px "Barlow Condensed"';
@@ -173,11 +183,12 @@ function Cast({
   cursor,
   shot,
   turn,
+  zoom = 1,
   reduced,
   hold,
   onReady,
   onFail,
-}: SceneProps) {
+}: SceneProps & { zoom?: number }) {
   const gltf = useGLTF(files, false, false);
   const { size, invalidate, gl, camera } = useThree();
   const cam = camera as T.PerspectiveCamera;
@@ -186,7 +197,8 @@ function Cast({
   ).matches;
   const aspect = size.width / size.height;
   const base = Math.max(26.6, mobile ? 10.9 / aspect : 18 / aspect);
-  const stock = useMemo(atelier, []);
+  const maxAniso = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
+  const stock = useMemo(() => atelier(maxAniso), [maxAniso]);
   const shadow = useMemo(contactMap, []);
   const models = useMemo(
     () =>
@@ -199,11 +211,14 @@ function Cast({
   const shadows = useRef<
     (T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial> | null)[]
   >([]);
+  const pointerTarget = useRef({ x: 0, y: 0 });
+  const pointerSmooth = useRef({ x: 0, y: 0 });
   const motion = useRef({
     slot: cursor,
     angle: 0,
     pitch: 0,
     turn: 0,
+    zoom: 1,
     y: -1.86,
     height: base,
     shift: 0,
@@ -233,11 +248,26 @@ function Cast({
     const canvas = gl.domElement;
     canvas.addEventListener("webglcontextlost", onFail);
     const id = requestAnimationFrame(onReady);
+    const onPointer = (e: PointerEvent) => {
+      if (reduced || e.pointerType === "touch") return;
+      pointerTarget.current.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointerTarget.current.y = (e.clientY / window.innerHeight) * 2 - 1;
+      invalidate();
+    };
+    const onLeave = () => {
+      pointerTarget.current.x = 0;
+      pointerTarget.current.y = 0;
+      invalidate();
+    };
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("pointerleave", onLeave);
     return () => {
       cancelAnimationFrame(id);
       canvas.removeEventListener("webglcontextlost", onFail);
+      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("pointerleave", onLeave);
     };
-  }, [gl, onFail, onReady]);
+  }, [gl, onFail, onReady, reduced, invalidate]);
 
   useEffect(
     () => () => {
@@ -466,14 +496,27 @@ function Cast({
     const p = motion.current;
     const tween = gsap.to(p, {
       turn,
-      duration: reduced ? 0 : 0.22,
-      ease: "power2.out",
+      duration: reduced ? 0 : 0.24,
+      ease: "power3.out",
       onUpdate: invalidate,
     });
     return () => {
       tween.kill();
     };
   }, [turn, invalidate, reduced]);
+
+  useLayoutEffect(() => {
+    const p = motion.current;
+    const tween = gsap.to(p, {
+      zoom,
+      duration: reduced ? 0 : 0.34,
+      ease: "power3.out",
+      onUpdate: invalidate,
+    });
+    return () => {
+      tween.kill();
+    };
+  }, [zoom, invalidate, reduced]);
 
   useFrame(({ scene }, delta) => {
     const p = motion.current;
@@ -488,16 +531,37 @@ function Cast({
     }
     const breath = inStory ? Math.sin(p.breathTime * 1.45) : 0;
 
-    // Gentle Steadicam pullback, low-angle dip, and anticipatory lead pan.
+    // Smooth pointer parallax for subtle studio depth on desktop.
+    const ps = pointerSmooth.current;
+    const pt = pointerTarget.current;
+    if (!reduced && !hold) {
+      const k = 1 - Math.exp(-5.5 * Math.max(0.008, Math.min(0.05, delta)));
+      const dx = pt.x - ps.x;
+      const dy = pt.y - ps.y;
+      if (Math.abs(dx) > 0.0008 || Math.abs(dy) > 0.0008) {
+        ps.x += dx * k;
+        ps.y += dy * k;
+        invalidate();
+      } else {
+        ps.x = pt.x;
+        ps.y = pt.y;
+      }
+    } else if (reduced) {
+      ps.x = 0;
+      ps.y = 0;
+    }
+
+    // Gentle Steadicam pullback, low-angle dip, anticipatory lead pan, and user zoom.
     const pan = Math.sin(Math.PI * smooth(0, walkSeconds, p.seconds)) ** 2;
-    const distance = (p.height + pan * 3.6) / rad;
-    const yaw = -p.angle + pan * p.panDir * 0.036;
-    const pitch = p.pitch + pan * 0.004;
+    const effectiveHeight = (p.height + pan * 3.6) / Math.max(0.55, p.zoom);
+    const distance = effectiveHeight / rad;
+    const yaw = -p.angle + pan * p.panDir * 0.036 + ps.x * 0.022;
+    const pitch = p.pitch + pan * 0.004 - ps.y * 0.01;
     cam.rotation.order = "YXZ";
     cam.rotation.set(pitch, yaw, 0);
     cam.position.set(
       distance * Math.sin(yaw),
-      p.y - pan * 0.22,
+      p.y - pan * 0.22 + ps.y * 0.08,
       distance * Math.cos(yaw),
     );
     const panShift = p.shift + pan * p.panDir * -0.022;
@@ -655,18 +719,20 @@ function Cast({
 
 export default function Runway({
   onProgress,
+  zoom = 1,
   ...props
-}: SceneProps & { onProgress: (n: number) => void }) {
+}: SceneProps & { onProgress: (n: number) => void; zoom?: number }) {
   const progress = useProgress((s) => s.progress);
   useEffect(() => onProgress(progress), [onProgress, progress]);
   return (
     <Canvas
-      dpr={[1, 1.55]}
+      dpr={[1, 2]}
       frameloop="demand"
       gl={{
         antialias: true,
         alpha: false,
-        toneMapping: T.NoToneMapping,
+        toneMapping: T.NeutralToneMapping,
+        toneMappingExposure: 1.02,
         powerPreference: "high-performance",
       }}
       camera={{ position: [0, -1.86, 66], fov: 22, near: 0.5, far: 400 }}
@@ -675,7 +741,7 @@ export default function Runway({
       <fog attach="fog" args={["#fcfbf9", 70, 160]} />
       <Suspense fallback={null}>
         <Lighting />
-        <Cast {...props} />
+        <Cast {...props} zoom={zoom} />
       </Suspense>
     </Canvas>
   );

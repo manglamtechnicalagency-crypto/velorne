@@ -231,7 +231,7 @@ kbd {
   display: flex;
 }
 .ticks button {
-  width: 20%;
+  flex: 1;
   height: 44px;
   display: grid;
   place-items: center;
@@ -366,6 +366,15 @@ footer > * {
   touch-action: none;
   width: min(24vw, 30vh);
 }
+.model-hit.detail-hit {
+  left: 69%;
+  width: 44vw;
+  height: 74%;
+  top: 47%;
+}
+.model-hit.detail-hit.left {
+  left: 31%;
+}
 .model-hit:active {
   cursor: grabbing;
 }
@@ -379,7 +388,7 @@ footer > * {
     visibility: visible;
   }
 }
-.rotate {
+.view-controls {
   animation: reveal-control 0.28s 1.2s backwards;
   position: absolute;
   top: 85.25%;
@@ -387,11 +396,54 @@ footer > * {
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
+  gap: 10px;
+  z-index: 2;
+}
+.view-controls.in-detail {
+  animation: reveal-control 0.28s 0.4s backwards;
+}
+.rotate {
+  display: flex;
+  align-items: center;
   gap: 8px;
   color: #65635f;
   font-size: 12px;
   min-height: 44px;
   white-space: nowrap;
+}
+.rotate.static {
+  position: absolute;
+  top: 85.25%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.zoom-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-left: 1px solid var(--rule);
+  padding-left: 8px;
+}
+.zoom-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  display: grid;
+  place-items: center;
+  color: #5b5852;
+  border-radius: 50%;
+}
+.zoom-btn:hover:not(:disabled) {
+  background: #efede9;
+  color: #1b1b19;
+}
+.zoom-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.zoom-btn.reset-btn {
+  margin-left: 2px;
 }
 footer {
   bottom: 0;
@@ -938,7 +990,24 @@ th {
   }
   .rotate {
     font-size: 11px;
+  }
+  .view-controls,
+  .rotate.static {
     top: 73.7%;
+    gap: 4px;
+  }
+  .view-controls.in-detail {
+    display: none;
+  }
+  .model-hit.detail-hit,
+  .model-hit.detail-hit.left {
+    left: 50%;
+    width: 78%;
+    height: 52%;
+    top: 38%;
+  }
+  .zoom-strip {
+    padding-left: 4px;
   }
   footer {
     height: 22%;
@@ -1047,7 +1116,8 @@ th {
   .shop::after {
     height: 34%;
   }
-  .rotate {
+  .view-controls,
+  .rotate.static {
     top: 69%;
   }
   footer {
@@ -1066,7 +1136,8 @@ th {
   .scene {
     bottom: 7%;
   }
-  .rotate {
+  .view-controls,
+  .rotate.static {
     top: 79.5%;
   }
   .mast {
@@ -1149,8 +1220,11 @@ th {
     top: 1%;
     bottom: 10%;
   }
-  .rotate {
+  .view-controls,
+  .rotate.static {
     top: 78%;
+  }
+  .rotate {
     font-size: 10px;
   }
   footer {
