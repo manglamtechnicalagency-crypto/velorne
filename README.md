@@ -1,73 +1,159 @@
-# Vélorne
+<h1 align="center">VÉLORNE</h1>
+<p align="center"><strong>Collection N° 01 — An interactive couture runway.</strong></p>
+<p align="center">Next.js · React Three Fiber · Three.js · GSAP · TypeScript</p>
 
-A single-page editorial fashion store built with Next.js App Router, TypeScript, Tailwind CSS, React Three Fiber, Drei, Three.js and GSAP.
+<p align="center">
+  <img src="public/stills/sable.webp" alt="The Sable Dress" width="22%">
+  <img src="public/stills/roselle.webp" alt="The featured Roselle Set" width="30%">
+  <img src="public/stills/ivoire.webp" alt="The Ivoire Mini" width="22%">
+</p>
 
-## Start locally
+---
 
-Use Node.js 22.12 or newer and npm. The six GLBs, fallback renders, and font dependencies ship with the project. You do not need API keys, asset builds, Python, or an external model host to run the store.
+## Project overview
 
-```powershell
+Vélorne is a fashion retail experience concept by [Manglam Technical Agency](https://manglamtechnicalagency.com/). It replaces a conventional product grid with an editorial three-dimensional runway: visitors move between five couture looks, rotate the featured model, inspect fabric and garment construction through a cinematic product film, and explore the collection through familiar shopping controls.
+
+The experience combines original project garment meshes, procedural movement and a restrained studio aesthetic. It is an interactive portfolio demonstration, not an operational fashion merchant or connected checkout system.
+
+## Key experiences
+
+| Feature | Implementation |
+| --- | --- |
+| Interactive runway | Five looks arranged in a depth-based lineup, animated entrances and a responsive camera. |
+| 3D garment inspection | Drag or use keyboard controls to rotate the model, advance close-ups and reset the view. |
+| Editorial product film | Introduction, four garment-detail chapters and a closing pullback, with playback controls. |
+| Procedural animation | Footstep planning, inverse-kinematics leg solving, pivot turns and spring-driven fabric details. |
+| Product discovery | Collection drawer, featured Roselle look, product details, composition, fit and size guide. |
+| Shopping interactions | XS–XL size selection, saved looks, grouped bag items, quantity controls and local demo checkout. |
+| Accessibility and fallback | Reduced-motion behavior, keyboard navigation and static WebP views when WebGL 2 is unavailable. |
+
+## Collection N° 01
+
+| Look | Colour | Fabric | Demo price |
+| --- | --- | --- | ---: |
+| The Nuit Gown | Ink black | Silk crêpe | $510 |
+| The Sable Dress | Champagne | Silk / viscose | $345 |
+| The Roselle Set | Porcelain / Mist blue | Silk / cotton | $425 |
+| The Ivoire Mini | Warm ivory | Linen / cotton | $310 |
+| The Terre Dress | Burnt umber | Silk satin | $385 |
+
+Product information, prices, sizes and story chapters are defined in [`components/catalog.ts`](components/catalog.ts). The example catalogue and measurements are illustrative.
+
+## Technology and rendering
+
+| Layer | Technology |
+| --- | --- |
+| Application | Next.js 16.5, React 19, App Router |
+| Language | TypeScript |
+| 3D | Three.js, React Three Fiber, Drei, local binary glTF (GLB) |
+| Motion | GSAP, procedural gait and skeletal rigging |
+| Design | Tailwind CSS 4, custom CSS, locally served Bodoni Moda, DM Sans and Barlow Condensed |
+| Assets | Project-generated garment meshes, browser-rendered WebP stills, meshoptimizer |
+| QA | Playwright |
+| Hosting | Static export, Vercel configuration and compatible static hosting |
+
+The renderer loads locally stored GLBs, binds meshes to a skeletal rig and animates pose, camera and contact shadows. It renders on demand and caps pixel density. Material patterns are generated through deterministic drawing commands. Garment motion is an approximation using damped springs, wave ripples and hinged skirt panels, not motion capture or a full cloth collision simulation.
+
+Minor fabric or body intersections may appear at certain angles. Hardware-accelerated WebGL is recommended for the film; software rendering can drop frames.
+
+## Run locally
+
+Node.js 22.12 or newer and npm are required. The six GLBs, five stills and font dependencies ship with the repository, so no external model host, API keys or Python asset build is required for normal use.
+
+```bash
+git clone https://github.com/manglamtechnicalagency-crypto/velorne.git
+cd velorne
 npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). On a Windows system where PowerShell restricts npm scripts, use `npm.cmd` in place of `npm`.
+Open [http://localhost:3000](http://localhost:3000). On Windows, use `npm.cmd` if PowerShell restricts npm scripts.
 
-To run the production build, stop the development server first, then run these commands.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Run the local development server. |
+| `npm run typecheck` | Check TypeScript. |
+| `npm run build` | Produce the static site in `out/`. |
+| `npm test` | Run Playwright tests. |
 
-```powershell
+The current Next.js configuration uses `output: "export"`. Preview the production export with a static HTTP server rather than relying on `next start`:
+
+```bash
 npm run build
-npm start
+npx --yes serve out -l 4173
 ```
 
-## Use the store
+## Interaction guide
 
-- Select a neighboring look, use the arrows, tap one of the five marks under the counter, or open Collection. The wordmark returns to the featured Roselle set.
-- Drag across the central figure to rotate. The rotation hint also turns the model by a quarter turn. With keyboard focus on the model, use left and right to rotate, Home to reset, and Enter to start the film.
-- Select Explore look to see the introduction, four close-ups and the pullback. Pause, resume, step through the details, replay, or close with Escape. The on-screen arrows step between details during the film.
-- On desktop, open **?** for shortcuts. Away from the model, the arrow keys switch looks. Enter starts the film, Space pauses or resumes, and R resets rotation. C toggles Collection and B toggles the bag. Escape closes the active overlay or exits the film. Form fields keep their native keyboard controls.
-- Select the product name for composition, fit, size chart, and saving. Hearts in Collection save individual looks. The top heart opens Saved.
-- Select a size before adding, or use Add to bag to choose a size and add it in one step. The bag groups items by look and size. Quantities and saved looks persist in this browser when local storage is available.
-- With reduced motion, changes are immediate and the story starts on the first close-up in manual mode. Without WebGL 2, the store uses still renders from the same collection. Rotation is available in 3D only.
+- Switch looks using neighboring models, arrows, collection marks or the Collection drawer. The wordmark returns to the featured Roselle set.
+- Drag across the central figure to rotate. With keyboard focus on the model, use Left/Right to rotate, Home to reset and Enter to start the film.
+- Use Explore look for the introduction, four detail chapters and pullback. Pause, resume, step through, replay or exit using Escape.
+- On desktop, open **?** for shortcuts. Away from the model, Left/Right switches looks; Enter starts the film; Space pauses/resumes; R resets rotation; C toggles Collection; B toggles the bag. Escape closes the active overlay or film.
+- Open product information for composition, fit, size chart and saving. Hearts save individual looks; the top heart opens Saved.
+- Select a size before adding to the bag, or choose a size from Add to bag. Bag quantities and saved looks persist in the current browser when local storage is available.
+- Reduced motion provides immediate changes and manual detail exploration. Without WebGL 2, the same collection is presented through still renders; rotation is unavailable in this mode.
 
-The brand, prices in USD, materials, size measurements and catalog are illustrative. Checkout validates example details locally and clears the demo bag. It does not transmit the form, charge a card, reserve inventory, or create a fulfillment order.
+### Demo checkout
 
-## Verify
+Checkout validates example details locally and clears the demo bag. It does not send form data, charge cards, reserve stock or create an actual fulfillment order. A production store requires an authorized commerce backend, verified prices and inventory, checkout integration, privacy controls and order management.
 
-```powershell
+## Repository structure
+
+```text
+velorne/
+├── app/
+│   ├── page.tsx            # Selection, story timing, controls and purchase strip
+│   ├── layout.tsx          # Root layout, fonts and metadata
+│   └── globals.css        # Editorial theme and responsive styling
+├── components/
+│   ├── Viewer.tsx          # Client renderer, gestures and recovery
+│   ├── Runway.tsx          # GLB lineup, camera, pose and studio lighting
+│   ├── gait.ts             # Footsteps, heel/toe rotation and weight transfer
+│   ├── rig.ts              # Skeleton binding, leg solver and secondary motion
+│   ├── materials.ts        # Weave, lace and procedural rose pattern
+│   ├── catalog.ts          # Looks, sizes, prices and story chapters
+│   └── ShoppingPanel.tsx   # Collection, saved looks, bag and checkout UI
+├── public/
+│   ├── models/             # Base form + five fitted garment GLBs
+│   ├── stills/             # Five rendered fallback views
+│   └── licenses/           # Font and icon notices
+├── tools/                 # Optional mesh and still generators
+├── tests/e2e/              # Motion and shopping tests
+├── ASSETS.md               # Provenance and regeneration instructions
+├── next.config.ts
+└── vercel.json
+```
+
+## Quality assurance
+
+```bash
 npm run typecheck
 npx playwright install chromium
 npm test
 ```
 
-The Playwright suite starts or reuses a server at 127.0.0.1 on port 3000. Set the BASE_URL environment variable to run against an existing server on another port. It covers the 3D lineup and film, mobile reduced motion, saved looks, the bag, demo checkout and the no-WebGL path. A hardware-accelerated browser is recommended for viewing the film. Software WebGL can drop frames.
+The Playwright suite starts or reuses the development server at 127.0.0.1:3000. Set `BASE_URL` to test an existing server, including the static production preview.
 
-## Project guide
+The tests cover the 3D lineup and film, gait and cloth sampling in both travel directions and stride lengths, mobile reduced motion, saved looks, shopping bag, local checkout and the no-WebGL path. Before releasing, check visual continuity, touch interaction and real-device GPU performance. Passing software-rendered tests does not guarantee identical frame rates on every device.
 
-- `app/page.tsx` coordinates selection, keyboard shortcuts, story timing and the purchase strip.
-- `components/Viewer.tsx` loads the renderer on the client and handles gestures, loading and recovery.
-- `components/Runway.tsx` loads local glTF meshes, positions the lineup in depth, animates the camera and pose, and draws the studio lights and contact shadows. It uses on-demand rendering and caps pixel density.
-- `components/gait.ts` plans alternating footprints, heel and toe rotation, weight transfer, and head turns. Positions are in decimetres. The direction of travel determines which foot leads.
-- `components/rig.ts` binds the existing meshes to a Three.js skeleton at load time, solves leg reach and knee bending, and drives secondary motion on sleeve cuffs and ten skirt panels. The gait and cloth tests in `tests/e2e/motion.spec.ts` sample both travel directions and both stride lengths.
-- `components/materials.ts` creates the weave, lace and rose repeat from deterministic drawing commands.
-- `components/catalog.ts` and `components/ShoppingPanel.tsx` contain the products and shopping UI.
-- `tools` contains the optional mesh and preview generators. See [ASSETS.md](ASSETS.md).
+## Deployment
 
-## Reference and interpretation
+The app is configured for static export.
 
-The matching 720 × 1280 monitor recording contains 271 frames at 30 fps. The following frame numbers are zero-based and approximate the cuts. Monitor perspective and a quick edit make the tiny navigation text, prices and exact easing difficult to read.
+1. Set `NEXT_PUBLIC_SITE_URL` to the intended production origin.
+2. Run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`.
+3. Deploy the generated `out/` directory. Vercel uses the included `vercel.json`; compatible static hosts can serve the same output.
+4. Review an isolated preview for the 3D models, WebGL fallback, responsive interaction, metadata and shopping flow before promoting.
 
-| Frames | Observed on the monitor |
-| --- | --- |
-| 0–35 | White lineup with a central neutral dress, pale neighbors, a small wordmark and edge controls |
-| 36–69 | A side step and turn bring the printed blouse and blue-gray skirt forward |
-| 70–91 | A short pale dress comes forward before the edit into the product story |
-| 92–105 | Oversized type behind the figure, then a turn with the purchase controls below |
-| 106–143 | Copy on the left and a push toward the neckline and sleeves |
-| 144–175 | A pass across the printed bodice with the headline on the right |
-| 176–215 | The view travels down to the button placket with text at left |
-| 216–242 | A lower close-up of the flutes with text at right |
-| 243–270 | Pullback and turn to the complete look |
+## Design reference and interpretation
 
-The store opens on the blue-gray skirt. The carousel waits for interaction. Each detail has about four seconds of reading time, which is longer than the edited reference. Switching looks plays a four-step, 1.92-second entrance with a back-three-quarter exit turn and wing shifts. The staging combines the camera move and carousel shift with a walk across the final part of the runway. The gait uses procedural inverse kinematics and pivot-walks during the film. Fabric motion uses material-tuned damped springs, gentle centrifugal flare, wave ripples, and hinged skirt panels. These approximate the observed movement without motion capture or a full cloth collision simulation. Garment cuts, print, poses and lighting are reconstructions. Minor fold or body intersections can be visible from some angles. The room, recording overlays, original branding and video are excluded.
+The project interprets a short 720 × 1280 monitor recording (271 frames at 30 fps) through a locally constructed runway, garment geometry, materials and motion. The original timing was adapted for legible, user-controlled browsing rather than reproduced frame for frame. The central Roselle set opens by default; the carousel waits for interaction. Four-step entrances take approximately 1.92 seconds, and individual detail chapters allow about four seconds of reading time. The film uses procedural pivot-walks, camera movement and secondary garment motion.
 
+No source frame, third-party fashion photograph, video, audio or external environment map is embedded in the project. See [ASSETS.md](ASSETS.md) for the complete asset provenance, MakeHuman CC0 base assets, local garment generation and font/icon licenses.
+
+## Developed by
+
+**Manglam Technical Agency**
+
+[Agency website](https://manglamtechnicalagency.com/) · [Asset sources and regeneration](ASSETS.md)
