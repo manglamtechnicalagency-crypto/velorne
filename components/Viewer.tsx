@@ -6,16 +6,15 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { Minus, Plus, RotateCcw } from "lucide-react";
 import { looks, wrap, type SceneProps } from "./catalog";
+import { ModelHitArea, ViewControls } from "./ViewerControls";
+import { clampZoom, detectWebgl2, noopSubscribe } from "./viewerZoom";
 
 const Runway = dynamic(() => import("./Runway"), { ssr: false });
-const MIN_ZOOM = 0.78;
-const MAX_ZOOM = 1.85;
-const clampZoom = (v: number) =>
-  Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(v * 100) / 100));
 
 class Boundary extends Component<
   { children: ReactNode; onFail: () => void },
@@ -33,6 +32,143 @@ class Boundary extends Component<
   }
 }
 
+function useViewState(
+  viewKey: string,
+  hitRef: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  onInteract?: () => void,
+) {
+  const [view, setView] = useState({ key: viewKey, turn: 0, zoom: 1 });
+  const turn = view.key === viewKey ? view.turn : 0;
+  const zoom = view.key === viewKey ? view.zoom : 1;
+
+  const setTurn = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      setView((prev) => {
+        const cur =
+          prev.key === viewKey ? prev : { key: viewKey, turn: 0, zoom: 1 };
+        const value = typeof next === "function" ? next(cur.turn) : next;
+        return { ...cur, turn: value };
+      });
+    },
+    [viewKey],
+  );
+
+  const setZoom = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      setView((prev) => {
+        const cur =
+          prev.key === viewKey ? prev : { key: viewKey, turn: 0, zoom: 1 };
+        const value = typeof next === "function" ? next(cur.zoom) : next;
+        return { ...cur, zoom: value };
+      });
+    },
+    [viewKey],
+  );
+
+  const resetView = useCallback(() => {
+    setView({ key: viewKey, turn: 0, zoom: 1 });
+  }, [viewKey]);
+
+  useEffect(() => {
+    const el = hitRef.current;
+    if (!el || !enabled) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) < 1) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      setZoom((z) => clampZoom(z * factor));
+      onInteract?.();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [hitRef, enabled, onInteract, setZoom]);
+
+  return { turn, zoom, setTurn, setZoom, resetView };
+}
+
+function StillsFallback({
+  cursor,
+  shot,
+  full,
+  lookName,
+}: {
+  cursor: number;
+  shot: number;
+  full: boolean;
+  lookName: string;
+}) {
+  return (
+    <div
+      className={
+        "stills " + (full || shot === 0 ? "" : "closeup frame-" + shot)
+      }
+    >
+      {shot === 0 && <div className="title-card">{lookName}</div>}
+      {[-2, -1, 0, 1, 2].map(
+        (n) =>
+          (shot < 0 || n === 0) && (
+            <img
+              alt=""
+              key={n}
+              className={"still s" + (n + 2)}
+              src={"/stills/" + looks[wrap(cursor + n)].id + ".webp"}
+            />
+          ),
+      )}
+    </div>
+  );
+}
+
+function LoadingOverlay({
+  ready,
+  progress,
+}: {
+  ready: boolean;
+  progress: number;
+}) {
+  return (
+    <div className={"loading" + (ready ? " loaded" : "")} aria-hidden={ready}>
+      <span className="logo">VÉLORNE</span>
+      <div
+        className="hairline"
+        role="progressbar"
+        aria-label="Loading collection"
+        aria-valuenow={ready ? 100 : Math.round(progress * 0.96)}
+      >
+        <i
+          style={{
+            transform: "scaleX(" + (ready ? 1 : progress * 0.0096) + ")",
+          }}
+        />
+      </div>
+      <span role="status">Loading collection</span>
+    </div>
+  );
+}
+
+function LineupTargets({
+  cursor,
+  move,
+}: {
+  cursor: number;
+  move: (n: number) => void;
+}) {
+  return (
+    <>
+      {[-2, -1, 1, 2].map((n) => (
+        <button
+          type="button"
+          key={n}
+          className={"target s" + (n + 2)}
+          aria-label={"Select " + looks[wrap(cursor + n)].name}
+          onClick={() => move(n)}
+        />
+      ))}
+    </>
+  );
+}
+
 type Props = Omit<SceneProps, "onReady" | "onFail" | "turn"> & {
   rotationReset: number;
   move: (n: number) => void;
@@ -41,6 +177,81 @@ type Props = Omit<SceneProps, "onReady" | "onFail" | "turn"> & {
   ready: boolean;
   setReady: (v: boolean) => void;
 };
+
+function deriveViewerFlags(
+  supported: boolean | null,
+  lost: boolean,
+  ready: boolean,
+  shot: number,
+  turn: number,
+  zoom: number,
+) {
+  const webgl = supported === null ? null : supported && !lost;
+  const effectiveReady = ready || webgl === false;
+  const full = shot < 0 || shot === 5;
+  const detail = shot > 0 && shot < 5;
+  const interactive = effectiveReady && webgl === true && (full || detail);
+  const modified = Math.abs(turn) > 0.005 || Math.abs(zoom - 1) > 0.01;
+  return { webgl, effectiveReady, full, detail, interactive, modified };
+}
+
+function SceneLayer({
+  webgl,
+  effectiveReady,
+  cursor,
+  shot,
+  reduced,
+  turn,
+  zoom,
+  hold,
+  full,
+  lookName,
+  fail,
+  loaded,
+  setProgress,
+}: {
+  webgl: boolean | null;
+  effectiveReady: boolean;
+  cursor: number;
+  shot: number;
+  reduced: boolean;
+  turn: number;
+  zoom: number;
+  hold: boolean;
+  full: boolean;
+  lookName: string;
+  fail: () => void;
+  loaded: () => void;
+  setProgress: (n: number) => void;
+}) {
+  const className = effectiveReady ? "scene visible-scene" : "scene";
+  return (
+    <div className={className} aria-hidden>
+      {webgl === true ? (
+        <Boundary onFail={fail}>
+          <Runway
+            cursor={cursor}
+            shot={shot}
+            reduced={reduced}
+            turn={turn}
+            zoom={zoom}
+            hold={hold}
+            onFail={fail}
+            onReady={loaded}
+            onProgress={setProgress}
+          />
+        </Boundary>
+      ) : webgl === false ? (
+        <StillsFallback
+          cursor={cursor}
+          shot={shot}
+          full={full}
+          lookName={lookName}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 export function Viewer({
   hold,
@@ -54,299 +265,83 @@ export function Viewer({
   ready,
   setReady,
 }: Props) {
-  const [webgl, setWebgl] = useState<boolean | null>(null);
-  const [progress, setProgress] = useState(0);
-  const [turn, setTurn] = useState(0);
-  const [zoom, setZoom] = useState(1);
-  const drag = useRef<{ start: number; angle: number; moved: boolean } | null>(
-    null,
+  const supported = useSyncExternalStore(
+    noopSubscribe,
+    detectWebgl2,
+    () => null,
   );
-  const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchStart = useRef<{ dist: number; zoom: number } | null>(null);
+  const [lost, setLost] = useState(false);
+  const [progress, setProgress] = useState(0);
   const hitRef = useRef<HTMLDivElement>(null);
 
+  const viewKey = `${cursor}:${shot}:${rotationReset}`;
+  const isWheelEnabled = ready && supported === true && !lost;
+  const { turn, zoom, setTurn, setZoom, resetView } = useViewState(
+    viewKey,
+    hitRef,
+    isWheelEnabled,
+    onInteract,
+  );
+
   const fail = useCallback(() => {
-    setWebgl(false);
+    setLost(true);
     setReady(true);
   }, [setReady]);
   const loaded = useCallback(() => setReady(true), [setReady]);
 
-  useEffect(() => {
-    try {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      if (!gl) {
-        fail();
-        return;
-      }
-      gl.getExtension("WEBGL_lose_context")?.loseContext();
-      setWebgl(true);
-    } catch {
-      fail();
-    }
-  }, [fail]);
-
-  useEffect(() => {
-    setTurn(0);
-    setZoom(1);
-  }, [cursor, shot, rotationReset]);
-
-  // Smooth non-passive wheel zoom over the 3D garment hit area.
-  useEffect(() => {
-    const el = hitRef.current;
-    if (!el || !webgl || !ready) return;
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) < 1) return;
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      setZoom((z) => clampZoom(z * factor));
-      onInteract?.();
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [webgl, ready, shot, onInteract]);
-
   const look = looks[wrap(cursor)];
-  const full = shot < 0 || shot === 5;
-  const detail = shot > 0 && shot < 5;
-  const interactive = ready && webgl && (full || detail);
-  const modified = Math.abs(turn) > 0.005 || Math.abs(zoom - 1) > 0.01;
-  const angleDeg = Math.round(
-    ((((turn * 180) / Math.PI) % 360) + 360) % 360,
-  );
-
-  const resetView = () => {
-    setTurn(0);
-    setZoom(1);
-  };
+  const flags = deriveViewerFlags(supported, lost, ready, shot, turn, zoom);
+  const showTargets = flags.effectiveReady && shot === -1;
+  const showStaticLabel = flags.webgl === false && flags.full;
 
   return (
     <>
-      <div className={"scene " + (ready ? "visible-scene" : "")} aria-hidden>
-        {webgl === true ? (
-          <Boundary onFail={fail}>
-            <Runway
-              {...{ cursor, shot, reduced, turn, zoom, hold }}
-              onFail={fail}
-              onReady={loaded}
-              onProgress={setProgress}
-            />
-          </Boundary>
-        ) : (
-          webgl === false && (
-            <div
-              className={
-                "stills " + (full || shot === 0 ? "" : "closeup frame-" + shot)
-              }
-            >
-              {shot === 0 && <div className="title-card">{look.name}</div>}
-              {[-2, -1, 0, 1, 2].map(
-                (n) =>
-                  (shot < 0 || n === 0) && (
-                    <img
-                      alt=""
-                      key={n}
-                      className={"still s" + (n + 2)}
-                      src={"/stills/" + looks[wrap(cursor + n)].id + ".webp"}
-                    />
-                  ),
-              )}
-            </div>
-          )
-        )}
-      </div>
-      <div className={"loading" + (ready ? " loaded" : "")} aria-hidden={ready}>
-        <span className="logo">VÉLORNE</span>
-        <div
-          className="hairline"
-          role="progressbar"
-          aria-label="Loading collection"
-          aria-valuenow={ready ? 100 : Math.round(progress * 0.96)}
-        >
-          <i
-            style={{
-              transform: "scaleX(" + (ready ? 1 : progress * 0.0096) + ")",
-            }}
-          />
-        </div>
-        <span role="status">Loading collection</span>
-      </div>
-      {ready &&
-        shot === -1 &&
-        [-2, -1, 1, 2].map((n) => (
-          <button
-            key={n}
-            className={"target s" + (n + 2)}
-            aria-label={"Select " + looks[wrap(cursor + n)].name}
-            onClick={() => move(n)}
-          />
-        ))}
-      {interactive && (
+      <SceneLayer
+        webgl={flags.webgl}
+        effectiveReady={flags.effectiveReady}
+        cursor={cursor}
+        shot={shot}
+        reduced={reduced}
+        turn={turn}
+        zoom={zoom}
+        hold={hold}
+        full={flags.full}
+        lookName={look.name}
+        fail={fail}
+        loaded={loaded}
+        setProgress={setProgress}
+      />
+      <LoadingOverlay ready={flags.effectiveReady} progress={progress} />
+      {showTargets && <LineupTargets cursor={cursor} move={move} />}
+      {flags.interactive && (
         <>
-          <div
-            ref={hitRef}
-            className={
-              "model-hit" +
-              (detail ? " detail-hit" + (shot % 2 === 0 ? " left" : "") : "")
-            }
-            role="slider"
-            tabIndex={0}
-            aria-label={"Rotate " + look.name}
-            aria-valuemin={0}
-            aria-valuemax={360}
-            aria-valuenow={angleDeg}
-            onDoubleClick={() => resetView()}
-            onKeyDown={(e) => {
-              if (
-                ["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(
-                  e.key,
-                )
-              ) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.key === "Enter" && full) play();
-                else if (e.key === "Home" || e.key === "End") resetView();
-                else {
-                  setTurn(
-                    turn + ((e.key === "ArrowLeft" ? -1 : 1) * Math.PI) / 8,
-                  );
-                  onInteract?.();
-                }
-              } else if (e.key === "+" || e.key === "=") {
-                e.preventDefault();
-                e.stopPropagation();
-                setZoom((z) => clampZoom(z + 0.15));
-                onInteract?.();
-              } else if (e.key === "-") {
-                e.preventDefault();
-                e.stopPropagation();
-                setZoom((z) => clampZoom(z - 0.15));
-                onInteract?.();
-              }
-            }}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              pointers.current.set(e.pointerId, {
-                x: e.clientX,
-                y: e.clientY,
-              });
-              if (pointers.current.size === 2) {
-                const [a, b] = Array.from(pointers.current.values());
-                pinchStart.current = {
-                  dist: Math.hypot(a.x - b.x, a.y - b.y),
-                  zoom,
-                };
-                drag.current = null;
-              } else {
-                drag.current = { start: e.clientX, angle: turn, moved: false };
-              }
-            }}
-            onPointerMove={(e) => {
-              if (pointers.current.has(e.pointerId)) {
-                pointers.current.set(e.pointerId, {
-                  x: e.clientX,
-                  y: e.clientY,
-                });
-              }
-              if (pointers.current.size === 2 && pinchStart.current) {
-                const [a, b] = Array.from(pointers.current.values());
-                const dist = Math.hypot(a.x - b.x, a.y - b.y);
-                if (pinchStart.current.dist > 10) {
-                  setZoom(
-                    clampZoom(
-                      pinchStart.current.zoom *
-                        (dist / pinchStart.current.dist),
-                    ),
-                  );
-                  onInteract?.();
-                }
-                return;
-              }
-              const d = drag.current;
-              if (!d) return;
-              const diff = e.clientX - d.start;
-              if (Math.abs(diff) > 4) d.moved = true;
-              if (d.moved) {
-                setTurn(d.angle + diff * 0.016);
-                onInteract?.();
-              }
-            }}
-            onPointerUp={(e) => {
-              pointers.current.delete(e.pointerId);
-              if (pointers.current.size < 2) pinchStart.current = null;
-              if (drag.current && !drag.current.moved && full) play();
-              drag.current = null;
-            }}
-            onPointerCancel={(e) => {
-              pointers.current.delete(e.pointerId);
-              pinchStart.current = null;
-              drag.current = null;
-            }}
+          <ModelHitArea
+            hitRef={hitRef}
+            name={look.name}
+            detail={flags.detail}
+            full={flags.full}
+            shot={shot}
+            turn={turn}
+            zoom={zoom}
+            setTurn={setTurn}
+            setZoom={setZoom}
+            resetView={resetView}
+            play={play}
+            onInteract={onInteract}
           />
-          <div
-            className={"view-controls" + (detail ? " in-detail" : "")}
-            role="group"
-            aria-label="3D view controls"
-          >
-            <button
-              className="rotate"
-              title="Rotate by 90 degrees"
-              onClick={() => {
-                setTurn(turn + Math.PI / 2);
-                onInteract?.();
-              }}
-              aria-label="Rotate model 90 degrees"
-            >
-              <svg
-                width="26"
-                height="18"
-                viewBox="0 0 28 18"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.16"
-                aria-hidden
-              >
-                <path d="M17.2 13C23.4 12.5 26 10.7 26 8.7 26 6 20.8 4 14 4S2 6 2 8.7c0 2.2 4 4.1 10.6 4.4M9.4 9.7l3.7 3.4-4.1 2.8" />
-              </svg>
-              <span>{detail ? "Drag to inspect" : "Drag to rotate"}</span>
-            </button>
-            <div className="zoom-strip">
-              <button
-                className="zoom-btn"
-                aria-label="Zoom out"
-                disabled={zoom <= MIN_ZOOM + 0.01}
-                onClick={() => {
-                  setZoom((z) => clampZoom(z - 0.18));
-                  onInteract?.();
-                }}
-              >
-                <Minus size={13} />
-              </button>
-              <button
-                className="zoom-btn"
-                aria-label="Zoom in"
-                disabled={zoom >= MAX_ZOOM - 0.01}
-                onClick={() => {
-                  setZoom((z) => clampZoom(z + 0.18));
-                  onInteract?.();
-                }}
-              >
-                <Plus size={13} />
-              </button>
-              {modified && (
-                <button
-                  className="zoom-btn reset-btn"
-                  aria-label="Reset view"
-                  title="Reset view (R)"
-                  onClick={resetView}
-                >
-                  <RotateCcw size={12} />
-                </button>
-              )}
-            </div>
-          </div>
+          <ViewControls
+            detail={flags.detail}
+            turn={turn}
+            zoom={zoom}
+            modified={flags.modified}
+            setTurn={setTurn}
+            setZoom={setZoom}
+            resetView={resetView}
+            onInteract={onInteract}
+          />
         </>
       )}
-      {webgl === false && full && <span className="rotate static">Still view</span>}
+      {showStaticLabel && <span className="rotate static">Still view</span>}
     </>
   );
 }

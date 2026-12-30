@@ -16,8 +16,16 @@ const siteUrl =
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : "http://localhost:3000");
 
+function parseSiteUrl(raw: string): URL {
+  try {
+    return new URL(raw);
+  } catch {
+    return new URL("http://localhost:3000");
+  }
+}
+
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: parseSiteUrl(siteUrl),
   title: "Vélorne: Collection N° 01",
   description:
     "Explore five looks from the Vélorne collection in an interactive 3D runway with close-up fabric inspection.",
